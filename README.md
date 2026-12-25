@@ -51,6 +51,26 @@ change to use them.
   <img alt="The page for one Joy-Con, with its status and motion graph" src="docs/screenshot-joycon.png" width="49%">
 </p>
 
+## GNOME app: JoyCons2
+
+This fork adds JoyCons2, a GTK 4 and libadwaita app for the same driver. It
+lives in [`gnome/`](gnome); the driver itself is unchanged from
+[jacc/joy2con](https://github.com/jacc/joy2con).
+
+<p align="center">
+  <img alt="The JoyCons2 app showing both Joy-Cons, with sample data" src="gnome/screenshot.png" width="360">
+</p>
+
+Install joy2con with the Arch package first (see [Install](#install)), since
+the app imports it from the system Python. You also need PyGObject, GTK 4 and
+libadwaita. Then:
+
+```sh
+git clone https://github.com/v4sj4n/joy2con.git
+cd joy2con
+./gnome/install.sh        # no root; ./gnome/install.sh --uninstall removes the app
+```
+
 ## Compatibility
 
 | Controller | Status |

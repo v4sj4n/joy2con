@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=JoyCons2
+GenericName=Joy-Con 2 Manager
+Comment=See and set up your Switch 2 Joy-Cons
+Exec=/usr/bin/python3 @DIR@/joycons.py
+Icon=joy2con
+Terminal=false
+Categories=GNOME;GTK;Settings;HardwareSettings;
+Keywords=joycon;switch;nintendo;controller;gamepad;bluetooth;
+StartupNotify=true
