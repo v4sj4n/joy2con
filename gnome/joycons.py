@@ -4,7 +4,7 @@
 
 Only a client: it shows what the driver reports on its Unix socket and sends
 actions back. Closing the window leaves the driver, and the Joy-Cons, running.
-Drawing geometry comes from the installed joy2con package (joy2con.art).
+Uses real Switch 2 Joy-Con 2 renders with live input, stick, and LED overlays.
 """
 
 import json
@@ -19,14 +19,13 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, GLibUnix, GObject, Graphene, Gsk, Gtk, Pango
-
-from joy2con import art
+from gi.repository import Adw, Gdk, Gio, GLib, GLibUnix, GObject, Graphene, Gsk, Gtk
 
 APP_ID = "local.joycons.App"
 SIDES = ("left", "right")
 NAMES = {"left": "Left Joy-Con", "right": "Right Joy-Con"}
-ACCENTS = {"left": "#9be1e6", "right": "#ff8c5f"}
+ACCENTS = {"left": "#39cff5", "right": "#ff6a45"}
+ASSETS_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "assets")
 
 
 def rgba(text, alpha=1.0):
@@ -153,52 +152,278 @@ class Driver(GObject.Object):
 
 # ---------------------------------------------------------------- drawings
 
+# Native dimensions of gnome/assets/joycon-{left,right}.png
+JC_W, JC_H = 293.0, 776.0
+
+# Exact pixel-measured button cap coordinates (inset inside each dark slot) in 293 x 776 sprite space:
+# name -> (shape, cx, cy, w, h, r)
+_BUTTONS = {
+    "left": {
+        "MINUS": ("pill", 200.5, 98.0, 36.0, 9.6, 2.4),
+        "UP": ("circle", 131.2, 342.0, 51.0, 51.0, 25.5),
+        "DOWN": ("circle", 131.2, 449.0, 51.0, 51.0, 25.5),
+        "LEFT": ("circle", 75.2, 395.0, 51.0, 51.0, 25.5),
+        "RIGHT": ("circle", 188.0, 395.0, 51.0, 51.0, 25.5),
+        "CAPTURE": ("square", 180.8, 531.2, 36.5, 36.5, 5.0),
+        "SL_L": ("pill", 273.0, 198.0, 9.0, 118.0, 3.5),
+        "SR_L": ("pill", 273.0, 578.0, 9.0, 118.0, 3.5),
+    },
+    "right": {
+        "PLUS": ("plus", 90.5, 97.5, 35.5, 35.5, 1.8),
+        "X": ("circle", 160.0, 150.0, 51.0, 51.0, 25.5),
+        "A": ("circle", 216.0, 204.0, 51.0, 51.0, 25.5),
+        "B": ("circle", 160.0, 257.0, 51.0, 51.0, 25.5),
+        "Y": ("circle", 104.0, 204.0, 51.0, 51.0, 25.5),
+        "HOME": ("circle", 112.0, 530.0, 46.0, 46.0, 23.0),
+        "C": ("square", 112.8, 607.2, 36.5, 36.5, 5.0),
+        "SL_R": ("pill", 19.0, 198.0, 9.0, 118.0, 3.5),
+        "SR_R": ("pill", 19.0, 578.0, 9.0, 118.0, 3.5),
+    },
+}
+
+_STICKS = {
+    "left": (131.5, 203.0, 52.0, 60.5, 9.5),    # cx, cy, cap_r, collar_r, max_travel
+    "right": (160.5, 392.0, 52.0, 59.0, 9.5),
+}
+_CAP_HALF = 58.0  # half-width of cap-{left,right}.png (116 x 116)
+
+# Pixel-traced outer edge of the physical L bumper on joycon-left.png (mirrored for R)
+_BUMPER_OUTER_LEFT = (
+    (210, 8), (198, 9), (186, 10), (174, 11), (162, 12), (150, 14),
+    (138, 17), (126, 21), (114, 25), (102, 30), (90, 36), (78, 44),
+    (66, 54), (53, 66), (44, 78), (36, 90), (29, 102), (24, 114),
+    (20, 126), (16, 138), (13, 150), (11, 162), (9, 174),
+)
+_BUMPER_THICK = (
+    7.5, 8.0, 8.5, 8.5, 9.0, 9.0, 9.5, 9.5, 10.0, 10.5, 11.0, 11.5,
+    11.5, 11.0, 10.5, 10.0, 9.5, 9.0, 8.5, 8.5, 8.5, 8.0, 7.5,
+)
+
+_LEDS = {
+    "left": (262.0, (348.0, 374.5, 400.5, 427.5)),
+    "right": (30.1, (348.0, 374.5, 400.5, 427.5)),
+}
+
+_TEXTURES = {}
+
+
+def pt(x, y):
+    return Graphene.Point().init(x, y)
+
+
+def grect(x, y, w, h):
+    return Graphene.Rect().init(x, y, w, h)
+
+
+def shade(color, factor, alpha=None):
+    c = Gdk.RGBA()
+    if factor >= 1.0:
+        t = min(1.0, factor - 1.0)
+        c.red = color.red + (1.0 - color.red) * t
+        c.green = color.green + (1.0 - color.green) * t
+        c.blue = color.blue + (1.0 - color.blue) * t
+    else:
+        f = max(0.0, factor)
+        c.red = color.red * f
+        c.green = color.green * f
+        c.blue = color.blue * f
+    c.alpha = color.alpha if alpha is None else alpha
+    return c
+
+
 def circle(cx, cy, r):
     b = Gsk.PathBuilder()
-    b.add_circle(Graphene.Point().init(cx, cy), r)
+    b.add_circle(pt(cx, cy), r)
     return b.to_path()
 
 
 def rounded(cx, cy, w, h, r):
     rect = Gsk.RoundedRect()
-    rect.init_from_rect(Graphene.Rect().init(cx - w / 2, cy - h / 2, w, h), r)
+    rect.init_from_rect(grect(cx - w / 2, cy - h / 2, w, h), r)
     b = Gsk.PathBuilder()
     b.add_rounded_rect(rect)
     return b.to_path()
 
 
-# Symbols drawn on buttons: name -> (path around the button's centre, filled)
-SYMBOLS = {
-    "MINUS": ("M-7,-1.5 h14 v3 h-14 Z", True),
-    "PLUS": ("M-7,-1.5 h5.5 v-5.5 h3 v5.5 h5.5 v3 h-5.5 v5.5 h-3 v-5.5 h-5.5 Z", True),
-    "UP": ("M0,-5 L4.6,3 L-4.6,3 Z", True), "DOWN": ("M0,5 L4.6,-3 L-4.6,-3 Z", True),
-    "LEFT": ("M-5,0 L3,-4.6 L3,4.6 Z", True), "RIGHT": ("M5,0 L-3,-4.6 L-3,4.6 Z", True),
-    "HOME": ("M0,-6 L6,0 L4,0 L4,5 L-4,5 L-4,0 L-6,0 Z", False),
-    "C": ("M4.2,-3.8 A5.6,5.6 0 1 0 4.2,3.8", False),
-    "CAPTURE": ("M5,0 A5,5 0 1 0 -5,0 A5,5 0 1 0 5,0 Z", False),
-}
+def plus_path(cx, cy, span=38.0, thick=12.0, r=2.0):
+    h = span / 2.0
+    t = thick / 2.0
+    r = min(r, t)
+    b = Gsk.PathBuilder()
+    b.move_to(cx - t + r, cy - h)
+    b.line_to(cx + t - r, cy - h)
+    b.quad_to(cx + t, cy - h, cx + t, cy - h + r)
+    b.line_to(cx + t, cy - t)
+    b.line_to(cx + h - r, cy - t)
+    b.quad_to(cx + h, cy - t, cx + h, cy - t + r)
+    b.line_to(cx + h, cy + t - r)
+    b.quad_to(cx + h, cy + t, cx + h - r, cy + t)
+    b.line_to(cx + t, cy + t)
+    b.line_to(cx + t, cy + h - r)
+    b.quad_to(cx + t, cy + h, cx + t - r, cy + h)
+    b.line_to(cx - t + r, cy + h)
+    b.quad_to(cx - t, cy + h, cx - t, cy + h - r)
+    b.line_to(cx - t, cy + t)
+    b.line_to(cx - h + r, cy + t)
+    b.quad_to(cx - h, cy + t, cx - h, cy + t - r)
+    b.line_to(cx - h, cy - t + r)
+    b.quad_to(cx - h, cy - t, cx - h + r, cy - t)
+    b.line_to(cx - t, cy - t)
+    b.line_to(cx - t, cy - h + r)
+    b.quad_to(cx - t, cy - h, cx - t + r, cy - h)
+    b.close()
+    return b.to_path()
+
+
+def vivid(color, sat_boost=1.40, lum_boost=1.08, alpha=None):
+    """Push accent color saturation higher so press/move glows pop on the dark body."""
+    mean = (color.red + color.green + color.blue) / 3.0
+    c = Gdk.RGBA()
+    c.red = max(0.0, min(1.0, (mean + (color.red - mean) * sat_boost) * lum_boost))
+    c.green = max(0.0, min(1.0, (mean + (color.green - mean) * sat_boost) * lum_boost))
+    c.blue = max(0.0, min(1.0, (mean + (color.blue - mean) * sat_boost) * lum_boost))
+    c.alpha = color.alpha if alpha is None else alpha
+    return c
+
+
+def stops(*pairs):
+    out = []
+    for offset, color in pairs:
+        s = Gsk.ColorStop()
+        s.offset = float(offset)
+        s.color = color
+        out.append(s)
+    return out
+
+
+def radial_fill(snapshot, path, cx, cy, r, pairs):
+    ok, bounds = path.get_bounds()
+    if not ok:
+        bounds = grect(cx - r, cy - r, r * 2, r * 2)
+    snapshot.push_fill(path, Gsk.FillRule.WINDING)
+    snapshot.append_radial_gradient(bounds, pt(cx, cy), r, r, 0.0, 1.0, stops(*pairs))
+    snapshot.pop()
+
+
+def _arc_segment(cx, cy, r, center_angle, half_span, steps=20):
+    b = Gsk.PathBuilder()
+    for i in range(steps + 1):
+        a = center_angle - half_span + (2.0 * half_span) * i / steps
+        x, y = cx + math.cos(a) * r, cy + math.sin(a) * r
+        if i == 0:
+            b.move_to(x, y)
+        else:
+            b.line_to(x, y)
+    return b.to_path()
+
+
+def _bumper_normals(pts):
+    """Unit inward normals for _BUMPER_OUTER_LEFT (pointing down-right into shell)."""
+    out = []
+    n = len(pts)
+    for i in range(n):
+        p0 = pts[max(0, i - 1)]
+        p1 = pts[min(n - 1, i + 1)]
+        tx, ty = p1[0] - p0[0], p1[1] - p0[1]
+        ln = math.hypot(tx, ty) or 1.0
+        out.append((ty / ln, -tx / ln))
+    return out
+
+
+def bumper_path(side):
+    """Exact filled silhouette of the physical L/R (L1/R1) bumper lip."""
+    norms = _bumper_normals(_BUMPER_OUTER_LEFT)
+    outer, inner = [], []
+    for (x, y), (nx, ny), t in zip(_BUMPER_OUTER_LEFT, norms, _BUMPER_THICK):
+        ox, oy = x, y
+        ix, iy = x + nx * t, y + ny * t
+        if side == "right":
+            ox, ix = JC_W - ox, JC_W - ix
+        outer.append((ox, oy))
+        inner.append((ix, iy))
+    pts = outer + inner[::-1]
+    b = Gsk.PathBuilder()
+    b.move_to(*pts[0])
+    for x, y in pts[1:]:
+        b.line_to(x, y)
+    b.close()
+    return b.to_path()
+
+
+def bumper_edge_path(side):
+    """Outer lip stroke path of L/R (L1/R1) for soft edge highlight."""
+    pts = [(x, y) if side == "left" else (JC_W - x, y) for x, y in _BUMPER_OUTER_LEFT]
+    b = Gsk.PathBuilder()
+    b.move_to(*pts[0])
+    for x, y in pts[1:]:
+        b.line_to(x, y)
+    return b.to_path()
+
+
+def trigger_path(side):
+    """Distinct outer ZL/ZR (L2/R2) trigger silhouette peeking behind L/R."""
+    norms = _bumper_normals(_BUMPER_OUTER_LEFT)
+    outer, inner = [], []
+    start, end = 2, 16
+    span = end - start
+    for i in range(start, end + 1):
+        (x, y), (nx, ny) = _BUMPER_OUTER_LEFT[i], norms[i]
+        f = (i - start) / span
+        # Taper cleanly at both ends so it reads as the rear trigger emerging behind the bumper
+        w = 7.5 * math.sin(math.pi * f) ** 0.75
+        ox, oy = x - nx * (w + 1.5), y - ny * (w + 1.5)
+        ix, iy = x - nx * 0.5, y - ny * 0.5
+        if side == "right":
+            ox, ix = JC_W - ox, JC_W - ix
+        outer.append((ox, oy))
+        inner.append((ix, iy))
+    pts = outer + inner[::-1]
+    b = Gsk.PathBuilder()
+    b.move_to(*pts[0])
+    for x, y in pts[1:]:
+        b.line_to(x, y)
+    b.close()
+    return b.to_path()
+
+
+def load_sprite(side, kind="joycon"):
+    key = (kind, side)
+    if key not in _TEXTURES:
+        path = os.path.join(ASSETS_DIR, f"{kind}-{side}.png")
+        _TEXTURES[key] = Gdk.Texture.new_from_filename(path)
+    return _TEXTURES[key]
 
 
 class JoyConArt(Gtk.Widget):
-    """Live line drawing in the theme's colours; pressed buttons fill with
-    the system accent colour."""
+    """Real photorealistic Switch 2 Joy-Con 2 render with a live moving rubber
+    thumbstick cap, pixel-exact L1/R1 & L2/R2 shoulder highlights, smooth
+    button-press glows, and feathered player LEDs."""
 
     def __init__(self, driver, side, height):
         super().__init__(halign=Gtk.Align.CENTER, accessible_role=Gtk.AccessibleRole.PRESENTATION)
         self.driver, self.side, self.shown = driver, side, None
-        self.set_size_request(round(height * art.W / art.H), height)
-        self.body = Gsk.Path.parse(art.body_path(side))
-        self.shoulders = {n: Gsk.Path.parse(art.shoulder_path(side, n)) for n in art.SHOULDERS[side]}
-        self.shapes = {}
-        for name, (kind, cx, cy, a, b) in art.BUTTONS[side].items():
-            if not name.endswith("STICK"):
-                self.shapes[name] = circle(cx, cy, a) if kind == "c" else rounded(cx, cy, a, b, min(a, b, 10) / 2)
-        self.symbols = {n: (Gsk.Path.parse(p), f) for n, (p, f) in SYMBOLS.items() if n in self.shapes}
+        self.set_size_request(round(height * JC_W / JC_H), height)
+        self.texture = load_sprite(side, "joycon")
+        self.cap_texture = load_sprite(side, "cap")
+        self.buttons = {}
+        for name, (kind, cx, cy, w, h, r) in _BUTTONS[side].items():
+            if kind == "circle":
+                path = circle(cx, cy, r)
+            elif kind == "plus":
+                path = plus_path(cx, cy, span=w, thick=12.0, r=r)
+            else:
+                path = rounded(cx, cy, w, h, r)
+            self.buttons[name] = (kind, cx, cy, max(w, h) / 2.0, path)
+        self.bumper_name = "L" if side == "left" else "R"
+        self.trigger_name = "ZL" if side == "left" else "ZR"
+        self.bumper_poly = bumper_path(side)
+        self.bumper_edge = bumper_edge_path(side)
+        self.trigger_poly = trigger_path(side)
         self.connect("map", lambda *_: self.refresh())
 
     def refresh(self):
         jc = self.driver.joycons.get(self.side)
-        now = (jc and (tuple(jc["buttons"]), round(jc["stick"][0], 2), round(jc["stick"][1], 2)),
+        now = (jc and (tuple(jc["buttons"]), round(jc["stick"][0], 3), round(jc["stick"][1], 3)),
                self.driver.accent(self.side), self.driver.leds(self.side))
         if now != self.shown:
             self.shown = now
@@ -207,70 +432,221 @@ class JoyConArt(Gtk.Widget):
     def do_snapshot(self, snapshot):
         if self.shown is None:
             return
-        live, accent, leds = self.shown
-        pressed, x, y = live or ((), 0, 0)
-        line = self.get_color()
-        style = Adw.StyleManager.get_default()
-        hot = style.get_accent_color_rgba()
-        side_accent = rgba(accent)
-        thin, thick = Gsk.Stroke.new(1.7), Gsk.Stroke.new(3)
-        fill = lambda path, color: snapshot.append_fill(path, Gsk.FillRule.WINDING, color)
+        live, accent_hex, leds = self.shown
+        pressed, sx, sy = live or ((), 0.0, 0.0)
+        accent = vivid(rgba(accent_hex), sat_boost=1.45, lum_boost=1.08)
 
-        scale = min(self.get_width() / art.W, self.get_height() / art.H)
+        scale = min(self.get_width() / JC_W, self.get_height() / JC_H)
         snapshot.save()
-        snapshot.translate(Graphene.Point().init((self.get_width() - art.W * scale) / 2,
-                                                 (self.get_height() - art.H * scale) / 2))
+        snapshot.translate(pt((self.get_width() - JC_W * scale) / 2,
+                              (self.get_height() - JC_H * scale) / 2))
         snapshot.scale(scale, scale)
-        snapshot.push_opacity(1.0 if live else 0.4)
+        snapshot.push_opacity(1.0 if live else 0.72)
 
-        for name, path in self.shoulders.items():
-            fill(path, hot if name in pressed else faded(line, 0.08))
-        fill(self.body, faded(line, 0.08))
-        strip_x = 142 if self.side == "left" else 18
-        fill(rounded(strip_x, 230, 8, 388, 3), side_accent)
-        for i, led_y in enumerate(art.LEDS[self.side][1]):
-            on = live and leds >> i & 1
-            fill(rounded(strip_x, led_y, 4, 7, 1), rgba("#ffffff") if on else rgba("#000000", 0.4))
-        snapshot.push_opacity(0.6)      # as one layer: these outlines overlap
-        for path in (*self.shoulders.values(), self.body):
-            snapshot.append_stroke(path, thin, line)
-        snapshot.pop()
+        # 1. Real darkened Switch 2 Joy-Con 2 photorealistic product render
+        snapshot.append_texture(self.texture, grect(0, 0, JC_W, JC_H))
 
-        for name, path in self.shapes.items():
-            down = name in pressed
-            rail = name.startswith(("SL", "SR"))
-            if down:
-                fill(path, hot)
-            if rail:
-                snapshot.append_stroke(path, thin, faded(line, 0.5))
-                continue
-            snapshot.append_stroke(path, thin, hot if down else faded(line, 0.6))
-            ink = rgba("#ffffff") if down else faded(line, 0.85)
-            _, cx, cy, _, _ = art.BUTTONS[self.side][name]
+        # 2. Smoothly feathered emerald-lime player LEDs right over the 4 rail windows
+        led_x, led_ys = _LEDS[self.side]
+        for i, led_y in enumerate(led_ys):
+            if live and (leds >> i & 1):
+                snapshot.save()
+                snapshot.push_blur(11.0)
+                snapshot.append_fill(rounded(led_x, led_y, 22.0, 22.0, 9.0),
+                                     Gsk.FillRule.WINDING, rgba("#5bff4d", 0.65))
+                snapshot.pop()
+                snapshot.restore()
+                snapshot.save()
+                snapshot.push_blur(3.4)
+                snapshot.append_fill(rounded(led_x, led_y, 13.0, 13.5, 4.5),
+                                     Gsk.FillRule.WINDING, rgba("#8aff66", 0.92))
+                snapshot.pop()
+                snapshot.restore()
+                snapshot.append_fill(rounded(led_x, led_y, 8.5, 9.0, 2.5),
+                                     Gsk.FillRule.WINDING, rgba("#f2ffea", 1.0))
+
+        # 3. Pixel-exact shoulder triggers: ZL/ZR (L2/R2) rear glow behind L/R (L1/R1) bumper
+        if self.trigger_name in pressed:
+            # L2 / R2 peeks visibly behind the upper curve of L1 / R1
             snapshot.save()
-            snapshot.translate(Graphene.Point().init(cx, cy))
-            if name in self.symbols:
-                symbol, solid = self.symbols[name]
-                if solid:
-                    fill(symbol, ink)
-                else:
-                    snapshot.append_stroke(symbol, thin, ink)
-            else:
-                layout = self.create_pango_layout(name)
-                font = Pango.FontDescription.from_string("Sans Bold")
-                font.set_absolute_size(13 * Pango.SCALE)
-                layout.set_font_description(font)
-                w, h = layout.get_pixel_size()
-                snapshot.translate(Graphene.Point().init(-w / 2, -h / 2))
-                snapshot.append_layout(layout, ink)
+            snapshot.push_blur(10.0)
+            snapshot.append_fill(self.trigger_poly, Gsk.FillRule.WINDING, shade(accent, 1.05, 0.85))
+            snapshot.pop()
+            snapshot.restore()
+            snapshot.append_fill(self.trigger_poly, Gsk.FillRule.WINDING, shade(accent, 1.15, 0.90))
+            snapshot.save()
+            snapshot.push_fill(self.trigger_poly, Gsk.FillRule.WINDING)
+            snapshot.push_blur(1.2)
+            snapshot.append_stroke(self.trigger_poly, Gsk.Stroke.new(2.4), rgba("#ffffff", 0.72))
+            snapshot.pop()
+            snapshot.pop()
             snapshot.restore()
 
-        cx, cy, travel, cap = art.STICK[self.side]
+        if self.bumper_name in pressed:
+            # L1 / R1 lights strictly along the exact protruding physical bumper silhouette
+            snapshot.save()
+            snapshot.push_blur(11.0)
+            snapshot.append_stroke(self.bumper_edge, Gsk.Stroke.new(12.0), shade(accent, 1.05, 0.68))
+            snapshot.pop()
+            snapshot.restore()
+            snapshot.save()
+            snapshot.push_fill(self.bumper_poly, Gsk.FillRule.WINDING)
+            snapshot.append_fill(self.bumper_poly, Gsk.FillRule.WINDING, shade(accent, 1.10, 0.56))
+            snapshot.save()
+            snapshot.push_blur(1.2)
+            snapshot.append_stroke(self.bumper_edge, Gsk.Stroke.new(3.4), shade(accent, 1.40, 0.90))
+            snapshot.pop()
+            snapshot.restore()
+            snapshot.pop()
+            snapshot.restore()
+
+        # 4. Rich translucent colored pressed-button glows (keeps every printed legend crisp!)
+        for name, (_kind, cx, cy, rad, path) in self.buttons.items():
+            if name not in pressed:
+                continue
+            rail = name.startswith(("SL", "SR"))
+            # Vivid outer halo emitted from the button perimeter
+            snapshot.save()
+            snapshot.push_blur(9.0 if rail else 11.0)
+            snapshot.append_stroke(path, Gsk.Stroke.new(10.0 if rail else 8.5),
+                                   shade(accent, 1.02, 0.72 if rail else 0.65))
+            snapshot.pop()
+            snapshot.restore()
+
+            if rail:
+                snapshot.save()
+                snapshot.push_blur(2.5)
+                snapshot.append_fill(path, Gsk.FillRule.WINDING, shade(accent, 1.25, 0.52))
+                snapshot.pop()
+                snapshot.restore()
+                snapshot.save()
+                snapshot.push_blur(1.2)
+                snapshot.append_stroke(path, Gsk.Stroke.new(2.4), shade(accent, 1.48, 0.78))
+                snapshot.pop()
+                snapshot.restore()
+            else:
+                # Vivid glassy radial rim glow clipped strictly inside the physical button cap
+                snapshot.push_fill(path, Gsk.FillRule.WINDING)
+                radial_fill(snapshot, path, cx, cy, rad * 1.05,
+                            ((0.0, shade(accent, 1.08, 0.11)),
+                             (0.58, shade(accent, 1.06, 0.24)),
+                             (1.0, shade(accent, 1.18, 0.48))))
+                snapshot.save()
+                snapshot.push_blur(1.3)
+                snapshot.append_stroke(path, Gsk.Stroke.new(3.4), shade(accent, 1.38, 0.85))
+                snapshot.pop()
+                snapshot.restore()
+                snapshot.pop()
+
+        # 5. Real darkened thumbstick cap physically gliding inside its colored collar well
+        cx, cy, cap_r, collar_r, travel = _STICKS[self.side]
         clicked = ("LSTICK" if self.side == "left" else "RSTICK") in pressed
-        snapshot.append_stroke(circle(cx, cy, cap + 8), thick, side_accent)
-        knob = circle(cx + x * travel * 0.8, cy - y * travel * 0.8, cap)
-        fill(knob, hot if clicked else faded(line, 0.18))
-        snapshot.append_stroke(knob, thin, faded(line, 0.75))
+        mag = math.hypot(sx, sy)
+        if mag > 1.0:
+            sx, sy = sx / mag, sy / mag
+            mag = 1.0
+
+        if mag > 0.015 or clicked:
+            dx = sx * travel
+            dy = -sy * travel
+            kx = cx + dx
+            ky = cy + dy
+            cap_scale = 0.945 if clicked else 1.0
+
+            # Clean recessed dark cavity revealed inside the colored collar when the cap slides
+            well_r = collar_r - 4.0
+            well = circle(cx, cy, well_r)
+            radial_fill(snapshot, well, cx, cy, well_r,
+                        ((0.0, rgba("#050608", 1.0)),
+                         (0.76, rgba("#0c0e11", 1.0)),
+                         (1.0, rgba("#171b1f", 1.0))))
+            # Subtle inner shadow ring at top of the recessed cavity
+            snapshot.push_fill(well, Gsk.FillRule.WINDING)
+            snapshot.save()
+            snapshot.push_blur(2.5)
+            snapshot.append_stroke(circle(cx, cy + 2.5, well_r), Gsk.Stroke.new(4.0),
+                                   rgba("#000000", 0.82))
+            snapshot.pop()
+            snapshot.restore()
+            snapshot.pop()
+
+            # Vivid colored directional glow tracing the collar side the stick moves toward
+            if mag > 0.04:
+                ang = math.atan2(dy, dx)
+                span = 0.72 + 0.42 * mag
+                arc_glow = _arc_segment(cx, cy, collar_r, ang, span)
+                arc_wide = Gsk.Stroke.new(9.0)
+                arc_wide.set_line_cap(Gsk.LineCap.ROUND)
+                arc_core = Gsk.Stroke.new(3.6)
+                arc_core.set_line_cap(Gsk.LineCap.ROUND)
+                snapshot.save()
+                snapshot.push_blur(8.0)
+                snapshot.append_stroke(arc_glow, arc_wide, shade(accent, 1.05, 0.75 * mag))
+                snapshot.pop()
+                snapshot.restore()
+                snapshot.save()
+                snapshot.push_blur(1.4)
+                snapshot.append_stroke(arc_glow, arc_core, shade(accent, 1.38, 0.92 * mag))
+                snapshot.pop()
+                snapshot.restore()
+
+            # Soft realistic shadow cast by the gliding rubber cap onto the well
+            snapshot.save()
+            snapshot.push_fill(circle(cx, cy, collar_r - 1.5), Gsk.FillRule.WINDING)
+            snapshot.save()
+            snapshot.translate(pt(kx + 1.5, ky + 4.5))
+            snapshot.push_blur(5.0)
+            snapshot.append_fill(circle(0, 0, cap_r * cap_scale), Gsk.FillRule.WINDING,
+                                 rgba("#000000", 0.82))
+            snapshot.pop()
+            snapshot.restore()
+            snapshot.pop()
+            snapshot.restore()
+
+            # Actual darkened photorealistic matte rubber thumbstick cap gliding smoothly to (kx, ky)
+            snapshot.save()
+            snapshot.translate(pt(kx, ky))
+            snapshot.scale(cap_scale, cap_scale)
+            snapshot.append_texture(self.cap_texture,
+                                    grect(-_CAP_HALF, -_CAP_HALF, _CAP_HALF * 2, _CAP_HALF * 2))
+            if mag > 0.04:
+                # Subtle colored rim reflection on the tilted rubber edge
+                cap_path = circle(0, 0, cap_r)
+                snapshot.push_fill(cap_path, Gsk.FillRule.WINDING)
+                edge_ang = math.atan2(dy, dx)
+                edge_arc = _arc_segment(0, 0, cap_r - 1.0, edge_ang, 0.85)
+                es = Gsk.Stroke.new(4.2)
+                es.set_line_cap(Gsk.LineCap.ROUND)
+                snapshot.save()
+                snapshot.push_blur(2.8)
+                snapshot.append_stroke(edge_arc, es, shade(accent, 1.25, 0.42 * mag))
+                snapshot.pop()
+                snapshot.restore()
+                snapshot.pop()
+            if clicked:
+                cap_path = circle(0, 0, cap_r)
+                snapshot.push_fill(cap_path, Gsk.FillRule.WINDING)
+                radial_fill(snapshot, cap_path, 0, 0, cap_r,
+                            ((0.0, shade(accent, 1.15, 0.06)),
+                             (0.66, shade(accent, 1.12, 0.18)),
+                             (1.0, shade(accent, 1.32, 0.40))))
+                snapshot.pop()
+            snapshot.restore()
+
+            # Vivid collar glow when clicked (L3/R3)
+            if clicked:
+                collar = circle(cx, cy, collar_r)
+                snapshot.save()
+                snapshot.push_blur(12.0)
+                snapshot.append_stroke(collar, Gsk.Stroke.new(10.0), shade(accent, 1.05, 0.72))
+                snapshot.pop()
+                snapshot.restore()
+                snapshot.save()
+                snapshot.push_blur(1.4)
+                snapshot.append_stroke(collar, Gsk.Stroke.new(3.2), shade(accent, 1.42, 0.88))
+                snapshot.pop()
+                snapshot.restore()
+
         snapshot.pop()
         snapshot.restore()
 

@@ -6,12 +6,17 @@ data=${XDG_DATA_HOME:-$HOME/.local/share}
 app=$data/joycons-gnome
 desktop=$data/applications/local.joycons.App.desktop
 if [[ ${1:-} == --uninstall ]]; then
-    rm -f "$app/joycons.py" "$desktop"
-    rmdir "$app" 2>/dev/null || true
+    rm -f "$app/joycons.py" "$app/assets/joycon-left.png" "$app/assets/joycon-right.png" \
+          "$app/assets/cap-left.png" "$app/assets/cap-right.png" "$desktop"
+    rmdir "$app/assets" "$app" 2>/dev/null || true
     echo "Removed."
     exit 0
 fi
 install -Dm755 "$here/joycons.py" "$app/joycons.py"
+install -Dm644 "$here/assets/joycon-left.png" "$app/assets/joycon-left.png"
+install -Dm644 "$here/assets/joycon-right.png" "$app/assets/joycon-right.png"
+install -Dm644 "$here/assets/cap-left.png" "$app/assets/cap-left.png"
+install -Dm644 "$here/assets/cap-right.png" "$app/assets/cap-right.png"
 mkdir -p "$(dirname "$desktop")"
 sed "s|@DIR@|$app|" "$here/local.joycons.App.desktop" > "$desktop"
 echo "Installed. Open \"JoyCons2\" from your app menu."
