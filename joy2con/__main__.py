@@ -40,6 +40,9 @@ def status() -> int:
 
 def main() -> int:
     args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
     cmd = args[0] if args and not args[0].startswith("-") else "app"
     rest = args[1:] if args and not args[0].startswith("-") else args
     if cmd == "daemon":
@@ -52,7 +55,12 @@ def main() -> int:
     if cmd == "status":
         return status()
     if cmd in ("app", "ui"):
-        from . import app
+        try:
+            from . import app
+        except ImportError as exc:
+            print(f"joy2con Qt/KDE app is unavailable ({exc}).")
+            print("Use 'joy2con daemon' / 'joy2con status' / 'joy2con setup', or open JoyCons2 (GNOME app).")
+            return 1
         return app.main(rest)
     print(__doc__)
     return 2
