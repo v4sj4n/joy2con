@@ -1,15 +1,30 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Desktop selection must work without importing either GUI in the driver."""
 
+import configparser
 import io
 import os
+import tomllib
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from joy2con import __main__ as cli
+from joy2con.branding import APP_NAME, APP_VERSION
 
 
 class DesktopTests(unittest.TestCase):
+    def test_app_identity(self):
+        root = Path(__file__).resolve().parents[1]
+        project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+        self.assertEqual(APP_VERSION, project["version"])
+        self.assertEqual(APP_NAME, "JoyCons2")
+        for path in ("data/joy2con.desktop", "data/joy2con-tray.desktop", "gnome/local.joycons.App.desktop"):
+            with self.subTest(path=path):
+                desktop = configparser.ConfigParser(interpolation=None)
+                desktop.read(root / path)
+                self.assertEqual(desktop["Desktop Entry"]["Name"], APP_NAME)
+
     def test_desktop_names_and_session_fallback(self):
         for name, preferred in (("KDE", "kde"), ("plasma", "kde"), ("ubuntu:GNOME", "gnome"),
                                 ("GNOME:KDE", "gnome"), ("", "gnome")):

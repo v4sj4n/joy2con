@@ -7,7 +7,7 @@ release: 1
 maintainer: "JoyCons2 maintainers <v4sj4n@users.noreply.github.com>"
 homepage: https://github.com/v4sj4n/joy2con
 license: GPL-3.0-or-later
-description: Switch 2 Joy-Con Bluetooth driver with GNOME and KDE Plasma apps
+description: JoyCons2 for GNOME and KDE Plasma with the Switch 2 Joy-Con Bluetooth driver
 contents:
   - src: ./usr
     dst: /usr

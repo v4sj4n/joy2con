@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/joy2con-dark.png">
-    <img alt="joy2con — Switch 2 Joy-Cons on Linux with GNOME and KDE Plasma" src="docs/joy2con-light.png" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/joycons2-dark.png">
+    <img alt="JoyCons2 — Switch 2 Joy-Cons on Linux with GNOME and KDE Plasma" src="docs/joycons2-light.png" width="100%">
   </picture>
 </p>
 
@@ -14,13 +14,14 @@
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white">
 </p>
 
-joy2con is a Linux driver for the Nintendo Switch 2 Joy-Cons. It pairs with
-them over Bluetooth and presents them to the system as original Switch
-controllers, which the kernel, Steam, SDL games and Wine already understand.
+**JoyCons2** lets you use Nintendo Switch 2 Joy-Cons on Linux with GNOME or
+KDE Plasma. Its `joy2con` driver pairs them over Bluetooth and presents them
+as original Switch controllers to the kernel, Steam, SDL games and Wine.
 Use both Joy-Cons as a gamepad or place one on its rail to control the mouse.
-Run `joy2con` to open JoyCons2 on GNOME or the Kirigami app on KDE Plasma.
-Both show live input, motion and battery levels. If the preferred interface
-is unavailable, the launcher tries the other one.
+
+Open **JoyCons2** from your app menu or run `joy2con` to see live input,
+motion and battery levels. The launcher picks GTK on GNOME and Kirigami
+on KDE Plasma. If the preferred interface is unavailable, it tries the other one.
 
 > [!WARNING]
 > joy2con is in beta and has been tested on one PC so far (details under
@@ -45,17 +46,17 @@ change to use them.
 - Player lights set by the game, and battery level reported to the system
 - Pairing from the PC, after which a button press wakes the Joy-Con and it reconnects
 - Automatic mouse mode with adjustable pointer speed for a single Joy-Con
-- JoyCons2 for GNOME and a KDE app with a tray icon
+- JoyCons2 for GNOME and KDE Plasma, with a tray icon on Plasma
 
 ### GNOME and KDE Plasma
 
-JoyCons2 on GNOME (left) and joy2con on KDE Plasma (right) share the same
+The GNOME (left) and KDE Plasma (right) interfaces share the same
 driver and mouse settings. The screenshots use simulated controller data.
 
 <p align="center">
   <img alt="GNOME showing both Joy-Cons and pointer speed set to 50%" src="gnome/screenshot-home.png" width="48%">
   &nbsp;
-  <img alt="KDE showing both Joy-Cons and pointer speed set to 50%" src="docs/kde-home.png" width="48%">
+  <img alt="KDE showing both Joy-Cons and pointer speed set to 50%" src="docs/joycons2-kde.png" width="48%">
 </p>
 
 <details>
@@ -92,8 +93,7 @@ Changes apply immediately and persist across restarts.
 
 ## Motion and battery in JoyCons2
 
-This fork adds [JoyCons2](gnome), a GTK 4 and libadwaita app for the
-[joy2con driver](https://github.com/jacc/joy2con). The motion graph follows
+The [GNOME interface](gnome) uses GTK 4 and libadwaita. Its motion graph follows
 rotations past ±180°. Re-center resets the graph and sets the current direction
 as straight ahead.
 
@@ -140,7 +140,7 @@ and fill in the tables above.
 ## Linux releases
 
 Starting with v0.1.0b3, packages on [GitHub Releases](https://github.com/v4sj4n/joy2con/releases)
-include the driver, both desktop apps, a user service, an icon and a device rule.
+include the driver, JoyCons2 for both desktops, a user service, an icon and a device rule.
 Run `uname -m` and pick the corresponding architecture.
 
 | Distribution | x64 (`x86_64`) | ARM64 (`aarch64`) |
@@ -160,7 +160,7 @@ To build packages locally with pip and nFPM 2.49.2 on Linux, run
 `./packaging/packages.sh x86_64` or `./packaging/packages.sh aarch64`.
 The files appear in `dist/packages/`. The Release workflow builds both
 architectures on native runners. A tag matching the project version, such
-as `v0.1.0b3`, publishes the packages and SHA256SUMS. Manual runs only
+as `v0.1.0b4`, publishes the packages and SHA256SUMS. Manual runs only
 upload workflow artifacts.
 
 ## Install
@@ -206,7 +206,7 @@ installed with Steam on most distributions, already grant that.
 ```sh
 joy2con setup                          # one-time Bluetooth settings; asks for your password
 systemctl --user enable --now joy2con  # start the driver now and at every login
-joy2con                                # open the app
+joy2con                                # open JoyCons2
 ```
 
 Then press the small sync button on a Joy-Con's rail. joy2con pairs it,
@@ -231,9 +231,9 @@ To keep the KDE tray icon at login, copy `joy2con-tray.desktop` (in
 
 | Command | What it does |
 |---|---|
-| `joy2con` | Opens the app for the current desktop. Closing the window leaves the driver running. |
+| `joy2con` | Opens JoyCons2 for the current desktop. Closing the window leaves the driver running. |
 | `joy2con gnome` | Opens JoyCons2 using GTK and libadwaita. |
-| `joy2con kde` | Opens the Kirigami app with a tray icon where supported. |
+| `joy2con kde` | Opens JoyCons2 using Kirigami with a tray icon where supported. |
 | `joy2con status` | Prints the connected Joy-Cons, their report rates and battery, and which programs use them. |
 | `joy2con daemon [-v]` | Runs the driver in the foreground, normally done by the systemd service. |
 | `joy2con setup` | Applies the Bluetooth settings above. |
@@ -273,7 +273,7 @@ Joy-Con 2 ──BLE──► joy2con daemon ──/dev/uhid──► "Nintendo S
                      L2CAP socket)
                          │ Unix socket, readable only by you
                          ▼
-                    joy2con app and tray
+                    JoyCons2 app and tray
 ```
 
 The daemon talks to each Joy-Con's GATT service over a raw L2CAP socket, which

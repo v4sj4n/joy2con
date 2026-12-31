@@ -7,7 +7,7 @@ import org.kde.kirigamiaddons.formcard as FormCard
 
 Kirigami.ApplicationWindow {
     id: root
-    title: "joy2con"
+    title: Qt.application.displayName
     width: Kirigami.Units.gridUnit * 32
     height: Kirigami.Units.gridUnit * 46
     minimumWidth: Kirigami.Units.gridUnit * 22
@@ -58,7 +58,7 @@ Kirigami.ApplicationWindow {
     pageStack.columnView.columnResizeMode: Kirigami.ColumnView.SingleColumn
     pageStack.initialPage: FormCard.FormCardPage {
         id: home
-        title: "Joy-Cons"
+        title: root.title
         actions: [
             Kirigami.Action {
                 text: "Diagnostics"

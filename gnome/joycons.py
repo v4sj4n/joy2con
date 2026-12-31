@@ -27,6 +27,7 @@ _root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if os.path.isfile(os.path.join(_root, "joy2con", "battery.py")):
     sys.path.insert(0, _root)
 from joy2con.battery import battery_percent
+from joy2con.branding import APP_NAME, APP_VERSION
 from joy2con import geometry
 from joy2con.geometry import JC_W, JC_H, CAP_HALF
 
@@ -738,10 +739,10 @@ class Page(Adw.NavigationPage):
 
 class HomePage(Page):
     def __init__(self, window):
-        super().__init__(window, "JoyCons2", "home")
+        super().__init__(window, APP_NAME, "home")
         menu = Gio.Menu()
         menu.append("_Diagnostics", "win.diagnostics")
-        menu.append("_About JoyCons2", "win.about")
+        menu.append(f"_About {APP_NAME}", "win.about")
         self.header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
                                             primary=True, tooltip_text="Main Menu"))
         self.busy = Adw.Banner(title="Another app is searching for Bluetooth devices, which blocks "
@@ -1048,7 +1049,7 @@ class DiagnosticsPage(Page):
 
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="JoyCons2", default_width=460, default_height=800,
+        super().__init__(application=app, title=APP_NAME, default_width=460, default_height=800,
                          width_request=360, height_request=400)
         self.driver = app.driver
         self.nav = Adw.NavigationView()
@@ -1108,7 +1109,7 @@ class Window(Adw.ApplicationWindow):
 
     def about(self, *_):
         dialog = Adw.AboutDialog(
-            application_name="JoyCons2", application_icon="joy2con", version="1.0",
+            application_name=APP_NAME, application_icon="joy2con", version=APP_VERSION,
             comments="A GNOME interface for the joy2con driver.",
             license_type=Gtk.License.GPL_3_0)
         dialog.add_link("joy2con Driver", "https://github.com/jacc/joy2con")
@@ -1136,7 +1137,7 @@ class App(Adw.Application):
 
 
 def main(args):
-    GLib.set_application_name("JoyCons2")
+    GLib.set_application_name(APP_NAME)
     return App().run([sys.argv[0], *args])
 
 

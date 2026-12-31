@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """joy2con command line.
 
-  joy2con            open the app for the current desktop
+  joy2con            open JoyCons2 for the current desktop
   joy2con gnome      open JoyCons2 (GTK and libadwaita)
-  joy2con kde        open the Kirigami app and tray icon
+  joy2con kde        open JoyCons2 (Kirigami and tray icon)
   joy2con daemon     run the driver (normally started by systemd --user)
   joy2con setup      one-time Bluetooth configuration (asks for your password)
   joy2con status     print what the driver sees
@@ -74,7 +74,7 @@ def launch(cmd: str, args: list[str]) -> int:
         if result != 1 or desktop != "kde":
             return result
         errors.append("kde: could not load Kirigami and Kirigami Addons")
-    print("Could not start joy2con (" + ", ".join(errors) + ").", file=sys.stderr)
+    print("Could not start JoyCons2 (" + ", ".join(errors) + ").", file=sys.stderr)
     print("Install PyGObject, GTK 4 and libadwaita for GNOME or PySide6, Kirigami, "
           "Kirigami Addons and qqc2-desktop-style for KDE.", file=sys.stderr)
     return 1

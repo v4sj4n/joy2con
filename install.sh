@@ -37,7 +37,7 @@ import sys
 sys.exit(0 if sys.version_info >= (3, 11) else 1)
 EOF
 
-say "Installing joy2con into $prefix"
+say "Installing JoyCons2 and the joy2con driver into $prefix"
 python3 -m venv --system-site-packages --clear "$prefix/venv"
 "$prefix/venv/bin/python" -m pip install --quiet --disable-pip-version-check "$src"
 mkdir -p "$bin"
@@ -80,4 +80,4 @@ case ":$PATH:" in *":$bin:"*) ;; *) warn "$bin isn't on your PATH; add it to run
 say "Done. Next:"
 echo "  joy2con setup                           # one-time Bluetooth settings (asks for your password)"
 echo "  systemctl --user enable --now joy2con   # start the driver now and at every login"
-echo "  joy2con                                 # open the app"
+echo "  joy2con                                 # open JoyCons2"

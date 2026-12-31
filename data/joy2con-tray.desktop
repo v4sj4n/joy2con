@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=joy2con tray
+Name=JoyCons2
 Exec=joy2con --hidden
 Icon=joy2con
 Terminal=false

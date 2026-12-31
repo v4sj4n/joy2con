@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0b4
+
+- The app now appears as **JoyCons2** in the GNOME and KDE Plasma launchers, window titles and KDE tray.
+- The `joy2con` command, package name and driver service are unchanged. Existing settings carry over.
+
 ## 0.1.0b3
 
 - The launcher selects GNOME or KDE Plasma automatically. Both apps now show live controller artwork and pointer controls.

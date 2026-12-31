@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""joy2con desktop app: a Kirigami window and tray icon for the joy2con daemon.
+"""JoyCons2 for KDE Plasma: a Kirigami window and tray icon for the joy2con daemon.
 
 The app is only a client. It reads state from the daemon's Unix socket
 (daemon.Server) and sends actions back; closing the window leaves the driver
@@ -23,6 +23,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import geometry
+from .branding import APP_NAME, APP_VERSION
 from .daemon import socket_path
 
 HERE = Path(__file__).parent
@@ -161,7 +162,7 @@ class Tray(QSystemTrayIcon):
         self.backend = backend
         self.window_getter = window_getter
         menu = QMenu()
-        show = QAction("Show joy2con", menu)
+        show = QAction(f"Show {APP_NAME}", menu)
         show.triggered.connect(self.show_window)
         quit_ = QAction("Quit app (driver keeps running)", menu)
         quit_.triggered.connect(QApplication.quit)
@@ -193,11 +194,11 @@ class Tray(QSystemTrayIcon):
 
     def _update(self) -> None:
         if not self.backend.connected:
-            tip = "joy2con: driver not running"
+            tip = f"{APP_NAME}: driver not running"
         else:
             jcs = self.backend.state.get("joycons", {})
             parts = [f"{s.capitalize()} {j.get('battery_pct', 0)}%" for s, j in sorted(jcs.items())]
-            tip = "Joy-Cons: " + (", ".join(parts) if parts else "none connected")
+            tip = f"{APP_NAME}: " + (", ".join(parts) if parts else "none connected")
         if tip != self._last_tip:
             self._last_tip = tip
             self.setToolTip(tip)
@@ -207,7 +208,8 @@ def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "org.kde.desktop")
     QQuickStyle.setStyle(os.environ["QT_QUICK_CONTROLS_STYLE"])
     app = QApplication(sys.argv[:1] + list(argv or []))
-    app.setApplicationName("joy2con")
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(APP_VERSION)
     app.setDesktopFileName("joy2con")
     app.setWindowIcon(QIcon(str(ICON)))
     has_tray = QSystemTrayIcon.isSystemTrayAvailable()
