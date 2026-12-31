@@ -26,7 +26,7 @@ def joycon(side, mac, serial, buttons, stick, accent, t):
         "mac": mac, "side": side, "ready": True, "buttons": buttons, "stick": stick,
         "info": {"colors": {"body": "#323232", "buttons": "#aaaaaa", "highlight": accent},
                  "paired": True, "serial": serial, "firmware": "2.1.4"},
-        "battery_mv": 3990, "battery_pct": 82, "charge": 0,
+        "battery_mv": 3521, "battery_pct": 82, "charge": 0,
         "rate_hz": 133.3, "interval_ms": 7.5, "jitter_ms": 0.4, "worst_gap_ms": 9, "gaps": 0, "reports": 41870,
         "gyro": gyro, "accel": [0.0, 0.0, 1.0], "quat": [math.cos(half), math.sin(half), 0.0, 0.0],
     }

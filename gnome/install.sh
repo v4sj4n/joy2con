@@ -6,12 +6,13 @@ data=${XDG_DATA_HOME:-$HOME/.local/share}
 app=$data/joycons-gnome
 desktop=$data/applications/local.joycons.App.desktop
 if [[ ${1:-} == --uninstall ]]; then
-    rm -f "$app/joycons.py" "$app/assets/joycon-left.png" "$app/assets/joycon-right.png" \
+    rm -f "$app/joycons.py" "$app/joy2con/battery.py" "$app/assets/joycon-left.png" "$app/assets/joycon-right.png" \
           "$app/assets/cap-left.png" "$app/assets/cap-right.png" "$desktop"
-    rmdir "$app/assets" "$app" 2>/dev/null || true
+    rmdir "$app/assets" "$app/joy2con" "$app" 2>/dev/null || true
     echo "Removed."
     exit 0
 fi
+install -Dm644 "$here/../joy2con/battery.py" "$app/joy2con/battery.py"
 install -Dm755 "$here/joycons.py" "$app/joycons.py"
 install -Dm644 "$here/assets/joycon-left.png" "$app/assets/joycon-left.png"
 install -Dm644 "$here/assets/joycon-right.png" "$app/assets/joycon-right.png"

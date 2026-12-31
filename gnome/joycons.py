@@ -14,12 +14,19 @@ import socket
 import sys
 import time
 from collections import deque
+from statistics import median
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GLibUnix, GObject, Graphene, Gsk, Gtk
+
+# Also support running this script directly from a source checkout.
+_root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+if os.path.isfile(os.path.join(_root, "joy2con", "battery.py")):
+    sys.path.insert(0, _root)
+from joy2con.battery import battery_percent
 
 APP_ID = "local.joycons.App"
 SIDES = ("left", "right")
@@ -46,9 +53,19 @@ def is_charging(jc):
 
 
 def battery_icon(jc):
-    level = max(0, min(100, round(jc["battery_pct"] / 10) * 10))
-    suffix = ("-charged" if level == 100 else "-charging") if is_charging(jc) else ""
+    pct = jc["battery_pct"]
+    if pct is None:
+        return "battery-missing-symbolic"
+    level = min(100, (pct + 5) // 10 * 10)
+    if is_charging(jc):
+        level = min(90, level)  # Adwaita has no 100-charging icon
+    suffix = "-charged" if jc["charge"] == 0x20 else "-charging" if is_charging(jc) else ""
     return f"battery-level-{level}{suffix}-symbolic"
+
+
+def battery_label(jc):
+    pct = jc["battery_pct"]
+    return f"{pct}%" if pct is not None else "—"
 
 
 def angles(q):
@@ -70,6 +87,7 @@ class Driver(GObject.Object):
     def __init__(self):
         super().__init__()
         self.state, self.events = {}, deque(maxlen=200)
+        self.voltages = {}
         self.sock, self.buffer = None, b""
         self.path = os.environ.get("JOY2CON_SOCKET") or os.path.join(
             GLib.get_user_runtime_dir(), "joy2con.sock")
@@ -122,6 +140,7 @@ class Driver(GObject.Object):
         if not data:
             sock.close()
             self.sock, self.state = None, {}
+            self.voltages.clear()
             self.emit("connection")
             return False
         *lines, self.buffer = (self.buffer + data).split(b"\n")
@@ -139,8 +158,28 @@ class Driver(GObject.Object):
             latest = message.get("state", latest)
         if latest is not None:
             self.state = latest
+            self.update_batteries()
             self.emit("state")
         return True
+
+    def update_batteries(self):
+        # Older daemons use a generic cell-voltage curve. Recalculate from
+        # the BLE reading and reject brief dips from rumble on each controller.
+        active = {}
+        for jc in self.joycons.values():
+            key = (jc["mac"], is_charging(jc))
+            readings = self.voltages.get(key)
+            if readings is None:
+                readings = deque(maxlen=61)  # about one second at 60 Hz
+            active[key] = readings
+            mv = jc["battery_mv"]
+            if 0 < mv < 5000:
+                readings.append(mv)
+            if readings or jc["charge"] == 0x20:
+                jc["battery_pct"] = battery_percent(median(readings) if readings else 0, jc["charge"])
+            else:
+                jc["battery_pct"] = None
+        self.voltages = active
 
     def action(self, name, **args):
         if self.sock:
@@ -655,40 +694,103 @@ class MotionGraph(Gtk.Widget):
     """The last few seconds of tilt, roll and turn."""
 
     SPAN = 5.0
+    SMOOTHING = 0.030  # seconds
+    MAX_GAP = 0.15
     LINES = (("Tilt", "#3584e4"), ("Roll", "#2ec27e"), ("Turn", "#ff7800"))
 
     def __init__(self, driver, side):
-        super().__init__(height_request=130, hexpand=True)
+        super().__init__(height_request=144, hexpand=True)
         self.driver, self.side, self.samples = driver, side, deque()
+        self.last_raw = None
+        self.extent = 180.0
+        self.tick_id = None
         self.update_property([Gtk.AccessibleProperty.LABEL], ["Motion over the last five seconds"])
+
+    def clear(self):
+        self.samples.clear()
+        self.last_raw = None
+        self.extent = 180.0
+        self.queue_draw()
 
     def refresh(self):
         jc = self.driver.joycons.get(self.side)
+        if not jc:
+            if self.samples:
+                self.clear()
+            return
         now = time.monotonic()
-        if jc:
-            self.samples.append((now, angles(jc["quat"])))
-        while self.samples and now - self.samples[0][0] > self.SPAN:
+        raw = values = angles(jc["quat"])
+        gap = True
+        if self.samples:
+            t, previous, _ = self.samples[-1]
+            dt = now - t
+            gap = dt > self.MAX_GAP
+            if not gap:
+                # Follow the shortest arc across ±180° before smoothing, so
+                # e.g. 179° to -179° is drawn as a continuous two-degree turn.
+                raw = tuple(a + math.remainder(b - a, 360) for a, b in zip(self.last_raw, raw))
+                weight = 1 - math.exp(-dt / self.SMOOTHING)
+                values = tuple(old + weight * ((a + b) / 2 - old)
+                               for old, a, b in zip(previous, self.last_raw, raw))
+            self.extent = max(180.0, self.extent - 90 * dt)
+        self.last_raw = raw
+        self.samples.append((now, values, gap))
+        # Keep one point beyond the left edge so the trace scrolls out continuously.
+        while len(self.samples) > 1 and now - self.samples[1][0] > self.SPAN:
             self.samples.popleft()
+        # Expand to fit full turns, then ease back as peaks scroll off the left.
+        self.extent = max(self.extent, max(abs(v) for _, point, _ in self.samples for v in point))
+        if self.tick_id is None:
+            self.tick_id = self.add_tick_callback(self.tick)
+
+    def tick(self, widget, clock):
+        # Scroll at the display's refresh rate, independently of the driver.
         self.queue_draw()
+        if not self.samples or clock.get_frame_time() / 1e6 - self.samples[-1][0] > self.SPAN:
+            self.tick_id = None
+            return False
+        return True
 
     def do_snapshot(self, snapshot):
-        w, h, now = self.get_width(), self.get_height(), time.monotonic()
-        grid = Gsk.PathBuilder()
-        for k in (0.0, 0.5, 1.0):
-            grid.move_to(0, 1 + k * (h - 2))
-            grid.line_to(w, 1 + k * (h - 2))
-        snapshot.append_stroke(grid.to_path(), Gsk.Stroke.new(1), faded(self.get_color(), 0.15))
+        w, h = self.get_width(), self.get_height()
+        w -= 4  # leave room for the live markers
+        sx, sy = w / self.SPAN, (h / 2 - 5) / self.extent
+        fg = self.get_color()
+        for k in (-2, -1, 0, 1, 2):
+            y = round(h / 2 + k * (h / 2 - 5) / 2)
+            snapshot.append_color(faded(fg, 0.19 if k == 0 else 0.09), grect(0, y, w, 1))
+        for second in range(1, int(self.SPAN)):
+            snapshot.append_color(faded(fg, 0.055), grect(round(sx * second), 5, 1, h - 10))
         if len(self.samples) < 2:
             return
+        now = max(self.get_frame_clock().get_frame_time() / 1e6, self.samples[-1][0])
+        stroke = Gsk.Stroke.new(2)
+        stroke.set_line_cap(Gsk.LineCap.ROUND)
+        stroke.set_line_join(Gsk.LineJoin.ROUND)
+        snapshot.push_clip(grect(0, 0, w + 4, h))
         for axis, (_, color) in enumerate(self.LINES):
-            b, last = Gsk.PathBuilder(), None
-            for t, values in self.samples:
-                v = values[axis]
-                point = (w * (1 - (now - t) / self.SPAN), h / 2 - v / 180 * (h / 2 - 2))
-                # don't draw the jump from +180 to -180 degrees
-                (b.move_to if last is None or abs(v - last) > 180 else b.line_to)(*point)
-                last = v
-            snapshot.append_stroke(b.to_path(), Gsk.Stroke.new(2), rgba(color))
+            b = Gsk.PathBuilder()
+            samples = iter(self.samples)
+            t, values, _ = next(samples)
+            px, py = w - (now - t) * sx, h / 2 - values[axis] * sy
+            b.move_to(px, py)
+            for t, values, gap in samples:
+                x, y = w - (now - t) * sx, h / 2 - values[axis] * sy
+                if gap:
+                    b.line_to(px, py)
+                    b.move_to(x, y)
+                else:
+                    # Joining at midpoints gives adjacent curves a common tangent.
+                    b.quad_to(px, py, (px + x) / 2, (py + y) / 2)
+                px, py = x, y
+            b.line_to(px, py)
+            if now - t <= self.MAX_GAP and px < w:
+                b.line_to(w, py)
+            ink = rgba(color)
+            snapshot.append_stroke(b.to_path(), stroke, ink)
+            if now - t <= self.MAX_GAP:
+                snapshot.append_fill(circle(w, py, 3.5), Gsk.FillRule.WINDING, ink)
+        snapshot.pop()
 
 
 # ----------------------------------------------------------------- widgets
@@ -792,6 +894,22 @@ class HomePage(Page):
             ["Right Joy-Con", "Left Joy-Con"]))
         self.drift = Adw.SwitchRow(title="Correct Gyro Drift",
                                    subtitle="Re-centers motion whenever a Joy-Con lies still")
+        self.auto_mouse = Adw.SwitchRow(title="Automatic Mouse Mode", visible=False)
+        self.bind(self.auto_mouse, "active", lambda v: ("auto_mouse", {"enabled": v}))
+        self.speed_row = Adw.ActionRow(title="Pointer Speed", visible=False)
+        self.speed = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 10, 300, 5)
+        self.speed.set_hexpand(True)
+        self.speed.set_size_request(110, -1)
+        self.speed.set_valign(Gtk.Align.CENTER)
+        self.speed.set_round_digits(0)
+        self.speed.set_value(50)
+        self.speed.add_mark(50, Gtk.PositionType.BOTTOM, None)
+        self.speed.update_property([Gtk.AccessibleProperty.LABEL], ["Pointer speed in percent"])
+        self.speed_value = Gtk.Label(label="50%", width_chars=5, xalign=1, css_classes=["numeric"])
+        self.speed.connect("value-changed", lambda scale: self.speed_value.set_label(f"{scale.get_value():.0f}%"))
+        self.bind(self.speed.get_adjustment(), "value", lambda v: ("mouse_speed", {"percent": round(v)}))
+        self.speed_row.add_suffix(self.speed)
+        self.speed_row.add_suffix(self.speed_value)
         self.bind(self.mode, "selected", lambda v: ("mode", {"mode": "joycons" if v else "pro"}))
         self.bind(self.imu, "selected", lambda v: ("imu_source", {"source": "left" if v else "right"}))
         self.bind(self.drift, "active", lambda v: ("gyro_autocal", {"enabled": v}))
@@ -799,6 +917,7 @@ class HomePage(Page):
 
         prefs = Adw.PreferencesPage()
         prefs.add(group(None, hero))
+        prefs.add(group(None, self.auto_mouse, self.speed_row))
         prefs.add(group("In Games", self.mode, self.imu, self.drift, self.users))
 
         start = Gtk.Button(label="_Start Driver", use_underline=True, halign=Gtk.Align.CENTER,
@@ -859,10 +978,25 @@ class HomePage(Page):
             put(icon, "visible", bool(jc and jc["ready"]))
             if jc and jc["ready"]:
                 put(icon, "icon-name", battery_icon(jc))
-                put(label, "label", f"{jc['battery_pct']}%")
+                put(label, "label", battery_label(jc))
             else:
                 put(label, "label", "Connecting…" if jc else "Asleep" if d.known(side)[0] else "Not Paired")
-        put(self.hint, "visible", len(d.joycons) < 2)
+        mouse = state.get("mouse_side")
+        put(self.hint, "visible", len(d.joycons) < 2 and not mouse)
+        put(self.auto_mouse, "visible", "auto_mouse" in state)
+        self.sync(self.auto_mouse, "active", bool(state.get("auto_mouse")))
+        put(self.speed_row, "visible", "mouse_speed" in state)
+        put(self.speed_row, "sensitive", self.auto_mouse.get_active())
+        self.sync(self.speed.get_adjustment(), "value", state.get("mouse_speed", 50))
+        if mouse:
+            click, secondary = ("L", "ZL") if mouse == "left" else ("R", "ZR")
+            subtitle = (f"{NAMES[mouse]} active · {click} clicks and {secondary} right-clicks. "
+                        "Move the stick to scroll or press it to middle-click.")
+        elif len(d.joycons) > 1:
+            subtitle = "Connect just one Joy-Con to use it as a mouse."
+        else:
+            subtitle = "Place a single Joy-Con on its rail to use it as a mouse. Lift it to play."
+        put(self.auto_mouse, "subtitle", subtitle)
         self.sync(self.mode, "selected", int(state.get("mode") == "joycons"))
         self.sync(self.imu, "selected", int(state.get("imu_source") == "left"))
         self.sync(self.drift, "active", bool(state.get("gyro_autocal")))
@@ -887,10 +1021,11 @@ class JoyConPage(Page):
         self.input.add_suffix(self.input_value)
 
         self.graph = MotionGraph(self.driver, side)
+        self.last_legend = 0.0
         legend = Gtk.Box(homogeneous=True)
         self.legend = []
         for name, color in MotionGraph.LINES:
-            label = Gtk.Label(css_classes=["caption", "numeric"])
+            label = Gtk.Label(use_markup=True, css_classes=["caption", "numeric"])
             legend.append(label)
             self.legend.append((label, name, color))
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=12,
@@ -901,13 +1036,13 @@ class JoyConPage(Page):
 
         self.serial, self.firmware, self.address = map(
             property_row, ("Serial Number", "Firmware", "Bluetooth Address"))
-        disconnect = Adw.ButtonRow(title="_Disconnect", use_underline=True)
+        disconnect = Adw.ActionRow(title="_Disconnect", use_underline=True, activatable=True)
         disconnect.connect("activated", self.disconnect_joycon)
 
         self.live_only = [
             group("Motion", graph_row,
-                  button_row("Re-center", "Use the current direction as straight ahead", "Re-center",
-                             lambda: action("reset_orientation"))),
+                  button_row("Orientation", "Use the current direction as straight ahead", "Re-center",
+                             self.recenter)),
             group("Test",
                   button_row("Rumble", "", "Play", lambda: action("rumble", side=side, amp=0.4, seconds=0.35)),
                   button_row("Sound", "Helps you find a lost Joy-Con", "Play",
@@ -924,9 +1059,20 @@ class JoyConPage(Page):
         self.driver.action("disconnect", side=self.side)
         self.window.toast("Joy-Con disconnected")
 
+    def recenter(self):
+        self.driver.action("reset_orientation")
+        self.graph.clear()
+        self.last_legend = 0.0
+
     def fast(self):
         self.art.refresh()
         self.graph.refresh()
+        if self.graph.samples:
+            t, values, _ = self.graph.samples[-1]
+            if t - self.last_legend >= 0.1:
+                self.last_legend = t
+                for (label, name, color), v in zip(self.legend, values):
+                    put(label, "label", f'<span foreground="{color}">●</span> {name} <b>{round(v)}°</b>')
 
     def slow(self):
         d = self.driver
@@ -936,6 +1082,7 @@ class JoyConPage(Page):
         for widget in (self.battery, self.input, *self.live_only, self.disconnect_group):
             put(widget, "visible", bool(jc))
         put(self.connection, "subtitle",
+            "Connected · Mouse mode" if d.state.get("mouse_side") == self.side else
             ("Connected" if jc["ready"] else "Connecting…") if jc else
             "Asleep. Press any button on it to reconnect." if known else
             "Not paired. Press the small sync button on its rail.")
@@ -945,15 +1092,15 @@ class JoyConPage(Page):
         if not jc:
             return
         charge = "Fully charged" if jc["charge"] == 0x20 else "Charging" if is_charging(jc) else "Not charging"
-        put(self.battery, "subtitle", f"{charge}, {jc['battery_mv'] / 1000:.2f} V. The estimate can read low.")
-        put(self.battery_value, "label", f"{jc['battery_pct']}%")
+        mv = jc["battery_mv"]
+        detail = f"{charge} · {mv / 1000:.2f} V reported" if 0 < mv < 5000 else charge
+        put(self.battery, "subtitle", detail if jc["battery_pct"] is not None else "Waiting for a reading")
+        put(self.battery_value, "label", battery_label(jc))
         put(self.battery_image, "icon-name", battery_icon(jc))
         slow = 0 < jc["rate_hz"] < 100
         put(self.input, "subtitle", "Slower than usual. Other Bluetooth devices may be busy." if slow
             else "Running at full speed" if jc["rate_hz"] else "Waiting for input")
         put(self.input_value, "label", f"{jc['rate_hz']:.0f} per second")
-        for (label, name, color), v in zip(self.legend, angles(jc["quat"])):
-            label.set_markup(f'<span foreground="{color}">●</span> {name} {v:.0f}°')
 
 
 class DiagnosticsPage(Page):

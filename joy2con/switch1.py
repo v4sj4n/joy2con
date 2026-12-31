@@ -23,6 +23,7 @@ import struct
 import threading
 from typing import Callable
 
+from .battery import battery_percent
 from .uhid import BUS_BLUETOOTH, UHIDDevice
 
 log = logging.getLogger("joy2con.switch1")
@@ -111,24 +112,6 @@ def battery_nibble(mv: int, charging: bool) -> int:
     pct = battery_percent(mv)
     level = 8 if pct > 70 else 6 if pct > 45 else 4 if pct > 20 else 2 if pct > 5 else 0
     return level | (1 if charging else 0)
-
-
-# Charge left in a single lithium-ion cell at a given voltage under the
-# Joy-Con's light load: (mV, percent), interpolated linearly in between.
-_DISCHARGE = ((3300, 0), (3450, 5), (3600, 10), (3680, 20), (3730, 30), (3770, 40),
-              (3810, 50), (3860, 60), (3920, 70), (3990, 80), (4070, 90), (4150, 100))
-
-
-def battery_percent(mv: int) -> int:
-    if mv <= 0:
-        return 0
-    pts = _DISCHARGE
-    if mv <= pts[0][0]:
-        return 0
-    for (v0, p0), (v1, p1) in zip(pts, pts[1:]):
-        if mv <= v1:
-            return round(p0 + (p1 - p0) * (mv - v0) / (v1 - v0))
-    return 100
 
 
 class Inputs:

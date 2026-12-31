@@ -33,6 +33,7 @@ from bleak.args.bluez import BlueZScannerArgs, OrPattern
 from bleak.assigned_numbers import AdvertisementDataType
 
 from . import ns2, switch1
+from .mouse import DEFAULT_SPEED, OpticalMouse
 from .ns2 import JoyCon2
 from .switch1 import SwitchController
 
@@ -112,6 +113,8 @@ class Manager:
         self.host = adapter_address()
         self.key = hashlib.sha256(b"joy2con pairing key " + self.host.encode()).digest()[:16]
         self.joycons: dict[str, JoyCon2] = {}       # side -> connected controller
+        self.mouse: OpticalMouse | None = None
+        self.speed_save = None
         self.rumblers: dict[str, Rumbler] = {}
         self.emulated: dict[str, SwitchController] = {}   # "pro" or "left"/"right"
         self.retire: dict[str, float] = {}           # emulated key -> monotonic time to remove
@@ -140,10 +143,15 @@ class Manager:
         cfg.setdefault("mode", "pro")
         cfg.setdefault("controllers", {})
         cfg.setdefault("gyro_autocal", True)
+        cfg.setdefault("auto_mouse", True)
+        cfg["mouse_speed"] = max(10, min(300, int(cfg.get("mouse_speed", DEFAULT_SPEED))))
         cfg.setdefault("imu_source", "right")
         return cfg
 
     def save_config(self) -> None:
+        if self.speed_save:
+            self.speed_save.cancel()
+            self.speed_save = None
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
         tmp = CONFIG_PATH.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.config, indent=2))
@@ -291,6 +299,7 @@ class Manager:
                 old.disconnect()
             self.joycons[side] = jc
             self.rumblers[side] = Rumbler(jc)
+            self._sync_mouse()
         known = self.config["controllers"].setdefault(mac, {})
         known.update(side=side, serial=jc.info.get("serial"), colors=jc.info.get("colors"),
                      firmware=jc.info.get("firmware"), paired=bool(jc.info.get("paired")),
@@ -321,6 +330,7 @@ class Manager:
             if self.joycons.get(jc.side) is not jc:
                 return
             del self.joycons[jc.side]
+            self._sync_mouse()
             r = self.rumblers.pop(jc.side, None)
             if r:
                 r.stop()
@@ -434,8 +444,30 @@ class Manager:
 
     # --------------------------------------------------------- input routing
 
+    def _sync_mouse(self) -> None:
+        """Called under the manager lock on connection and preference changes."""
+        if self.mouse:
+            _safe(self.mouse.close)
+            self.mouse = None
+        if self.config["auto_mouse"] and len(self.joycons) == 1:
+            try:
+                self.mouse = OpticalMouse(next(iter(self.joycons)))
+            except OSError as e:
+                self.event(f"could not create Joy-Con mouse: {e}", "warn")
+
     def _on_state(self, jc: JoyCon2, s: ns2.State) -> None:
         """Runs on the Joy-Con's socket thread for every report."""
+        with self.lock:
+            if self.joycons.get(jc.side) is not jc or not jc.ready:
+                return
+            mouse = self.mouse
+            if mouse:
+                try:
+                    mouse.update(s, self.config["mouse_speed"])
+                except OSError as e:
+                    self.event(f"Joy-Con mouse unavailable: {e}", "warn")
+                    _safe(mouse.close)
+                    self.mouse = mouse = None
         mode = self.config["mode"]
         if mode == "pro":
             emu = self.emulated.get("pro")
@@ -458,7 +490,6 @@ class Manager:
             if mvs:
                 low = min(mvs, key=lambda x: x.battery_mv)
                 i.battery = switch1.battery_nibble(low.battery_mv, low.charge not in (0, 0x20))
-            emu.push()
         else:
             emu = self.emulated.get(jc.side)
             if emu is None:
@@ -473,7 +504,9 @@ class Manager:
                 i.accel, i.gyro = to_switch1("jcl" if jc.side == "left" else "jcr", s.accel, s.gyro)
             if s.battery_mv:
                 i.battery = switch1.battery_nibble(s.battery_mv, s.charge not in (0, 0x20))
-            emu.push()
+        if mouse and mouse.active:
+            mouse.mask_gamepad(i)
+        emu.push()
 
     def _release(self, side: str) -> None:
         """Neutral inputs for a half that disconnected."""
@@ -578,6 +611,9 @@ class Manager:
 
     def snapshot(self) -> dict:
         out = {"host": self.host, "mode": self.config["mode"], "scanning": self.scanning,
+               "auto_mouse": self.config["auto_mouse"],
+               "mouse_speed": self.config["mouse_speed"],
+               "mouse_side": self.mouse.side if self.mouse and self.mouse.active else None,
                "foreign_discovery": self.foreign_discovery,
                "gyro_autocal": self.config["gyro_autocal"], "imu_source": self.config["imu_source"],
                "joycons": {}, "emulated": {}, "seen": list(self.seen.values()),
@@ -590,7 +626,7 @@ class Manager:
                 "buttons": s.pressed(), "stick": s.stick, "stick_raw": s.stick_raw,
                 "accel": s.accel, "gyro": [math.degrees(v) for v in s.gyro],
                 "quat": jc.orientation.q, "mouse": s.mouse,
-                "battery_mv": s.battery_mv, "battery_pct": switch1.battery_percent(s.battery_mv),
+                "battery_mv": s.battery_mv, "battery_pct": switch1.battery_percent(s.battery_mv, s.charge),
                 "charge": s.charge, "rate_hz": jc.rate_hz, "interval_ms": jc.interval_ms,
                 "jitter_ms": jc.jitter_ms, "gaps": jc.gaps, "reports": jc.reports,
                 "worst_gap_ms": jc.worst_gap_ms,
@@ -630,6 +666,17 @@ class Manager:
             self.save_config()
             for j in self.joycons.values():
                 j.gyro_cal.enabled = self.config["gyro_autocal"]
+        elif name == "auto_mouse":
+            with self.lock:
+                self.config["auto_mouse"] = bool(args["enabled"])
+                self._sync_mouse()
+            self.save_config()
+        elif name == "mouse_speed":
+            self.config["mouse_speed"] = max(10, min(300, int(args["percent"])))
+            # Apply immediately and only write when the slider settles.
+            if self.speed_save:
+                self.speed_save.cancel()
+            self.speed_save = self.loop.call_later(0.4, self.save_config)
         elif name == "imu_source" and args.get("source") in ("left", "right"):
             self.config["imu_source"] = args["source"]
             self.save_config()
@@ -647,6 +694,12 @@ class Manager:
         return {"ok": True}
 
     def shutdown(self) -> None:
+        if self.speed_save:
+            self.save_config()
+        with self.lock:
+            if self.mouse:
+                _safe(self.mouse.close)
+                self.mouse = None
         for r in self.rumblers.values():
             r.stop()
         for jc in list(self.joycons.values()):
