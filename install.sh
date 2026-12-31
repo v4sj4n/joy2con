@@ -3,7 +3,7 @@
 #
 # Installs joy2con for the current user from this checkout, without root:
 #   ~/.local/share/joy2con/venv          Python environment (sees system packages,
-#                                         so the app uses the system's PySide6 and KDE modules)
+#                                         so the app uses the system's GTK or KDE libraries)
 #   ~/.local/bin/joy2con                 the command
 #   ~/.config/systemd/user/joy2con.service
 #   ~/.local/share/applications/joy2con.desktop and the icon
@@ -65,9 +65,10 @@ sed "s|^Exec=joy2con|Exec=$prefix/venv/bin/joy2con|" "$src/data/joy2con.desktop"
 install -m644 "$src/joy2con/data/joy2con.svg" "$icon"
 
 # Checks for things this script can't do itself.
-if ! "$prefix/venv/bin/python" -c "import PySide6" 2>/dev/null; then
-    warn "PySide6 isn't installed, so the app won't start (the driver works without it)."
-    echo "  Install your distribution's PySide6 package, plus Kirigami, Kirigami Addons and qqc2-desktop-style."
+if ! "$prefix/venv/bin/python" -c "import gi; gi.require_version('Adw', '1')" 2>/dev/null && \
+   ! "$prefix/venv/bin/python" -c "import PySide6" 2>/dev/null; then
+    warn "No desktop interface is available. The driver can run on its own."
+    echo "  GNOME needs PyGObject, GTK 4 and libadwaita. KDE needs PySide6, Kirigami, Kirigami Addons and qqc2-desktop-style."
 fi
 if [[ ! -w /dev/uhid ]]; then
     warn "you can't write to /dev/uhid yet, which joy2con needs to create controllers. Run once:"

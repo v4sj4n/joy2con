@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The live Joy-Con drawing: line art from art.py in the desktop theme's
-// colours, the controller's accent colour on pressed buttons, the stick cap
-// following the stick, and the player lights the host has set.
+// Button positions, stick travel and LEDs use the same sprite coordinates as GTK.
 import QtQuick
-import org.kde.kirigami as Kirigami
 
 Item {
     id: art
@@ -13,94 +10,90 @@ Item {
     property var stick: [0, 0]
     property int playerLeds: 0
     property bool live: true
-    property bool highlighted: false   // traces the outline in the accent colour
-    readonly property real s: width / 160
-    readonly property color ink: Kirigami.Theme.textColor
-    readonly property color fillColor: Qt.tint(Kirigami.Theme.backgroundColor, Qt.rgba(ink.r, ink.g, ink.b, 0.06))
-    readonly property color lineColor: Qt.tint(Kirigami.Theme.backgroundColor, Qt.rgba(ink.r, ink.g, ink.b, 0.75))
-    readonly property real stroke: 1.7 * s
+    readonly property real s: width / 293
+    readonly property string sourceBase: "image://joycon/" + side + "/"
 
-    function hex(c) { return c.toString().slice(1); }
     function pressed(name) { return buttonsDown.indexOf(name) >= 0; }
 
-    implicitWidth: 160
-    implicitHeight: 440
+    implicitWidth: 293
+    implicitHeight: 776
 
     Image {
         anchors.fill: parent
-        source: "image://joycon/" + art.side + "/fill/" + art.hex(art.fillColor)
-        sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
+        source: art.sourceBase + "joycon"
+        mipmap: true
     }
-    Repeater {   // pressed buttons fill with the accent colour, under the outlines
+    Repeater {
         model: backend.layout(art.side)
         delegate: Rectangle {
             required property var modelData
-            readonly property bool round: modelData.shape === "c"
-            width: (round ? modelData.a * 2 : modelData.a) * art.s
-            height: (round ? modelData.a * 2 : modelData.b) * art.s
+            width: modelData.w * art.s
+            height: (modelData.shape === "plus" ? 11 : modelData.h) * art.s
             x: modelData.cx * art.s - width / 2
             y: modelData.cy * art.s - height / 2
-            radius: round ? width / 2 : Math.min(width, height) * 0.25
-            color: art.accent
-            opacity: art.pressed(modelData.name) ? 0.7 : 0
+            radius: modelData.radius * art.s
+            color: Qt.rgba(art.accent.r, art.accent.g, art.accent.b, 0.48)
+            border.color: art.accent
+            opacity: art.pressed(modelData.name) ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 40 } }
+            Rectangle {
+                visible: parent.modelData.shape === "plus"
+                anchors.centerIn: parent
+                width: parent.height
+                height: parent.width
+                radius: parent.radius
+                color: parent.color
+            }
         }
     }
-    Repeater {   // shoulder buttons light up in their own shape
-        model: backend.shoulders(art.side)
+    Repeater {
+        model: art.side === "left" ? ["L", "ZL"] : ["R", "ZR"]
         delegate: Image {
             required property string modelData
             anchors.fill: parent
-            source: "image://joycon/" + art.side + "/shoulder/" + modelData + "/" + art.hex(art.accent)
-            sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
-            opacity: art.pressed(modelData) ? 0.7 : 0
+            source: art.sourceBase + modelData + "/" + art.accent.toString().slice(1)
+            opacity: art.pressed(modelData) ? 0.9 : 0
             Behavior on opacity { NumberAnimation { duration: 40 } }
         }
     }
-    Image {
-        anchors.fill: parent
-        source: "image://joycon/" + art.side + "/lines/" + art.hex(art.lineColor) + "/" + art.hex(art.accent)
-        sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
-    }
-    Image {   // hover outline
-        anchors.fill: parent
-        source: "image://joycon/" + art.side + "/outline/" + art.hex(art.accent)
-        sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
-        opacity: art.highlighted ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
-    }
-    Rectangle {   // stick cap
+    Rectangle {
         readonly property var c: backend.stick(art.side)
         readonly property bool click: art.pressed(art.side === "left" ? "LSTICK" : "RSTICK")
-        width: c[3] * 2 * art.s
+        readonly property real travel: c[4] * art.s / Math.max(1, Math.hypot(art.stick[0], art.stick[1]))
+        visible: click || Math.hypot(art.stick[0], art.stick[1]) > 0.015
+        width: c[2] * 2 * art.s
         height: width
         radius: width / 2
-        x: (c[0] + Math.max(-1.2, Math.min(1.2, art.stick[0])) * c[2]) * art.s - width / 2
-        y: (c[1] - Math.max(-1.2, Math.min(1.2, art.stick[1])) * c[2]) * art.s - height / 2
-        color: click ? Qt.tint(art.fillColor, Qt.rgba(art.accent.r, art.accent.g, art.accent.b, 0.7)) : art.fillColor
-        border.color: art.lineColor
-        border.width: art.stroke
-        Rectangle {
+        x: c[0] * art.s - radius
+        y: c[1] * art.s - radius
+        color: "#101114"
+        border.color: click ? art.accent : "transparent"
+        Image {
+            width: 116 * art.s
+            height: width
             anchors.centerIn: parent
-            width: parent.width * 0.58; height: width; radius: width / 2
-            color: "transparent"
-            border.color: art.lineColor
-            border.width: art.stroke * 0.8
-            opacity: 0.5
+            anchors.horizontalCenterOffset: art.stick[0] * parent.travel
+            anchors.verticalCenterOffset: -art.stick[1] * parent.travel
+            source: art.sourceBase + "cap"
+            scale: parent.click ? 0.94 : 1
+            mipmap: true
         }
     }
-    Repeater {   // player lights
+    Repeater {
         model: 4
         delegate: Rectangle {
             id: led
             required property int index
             readonly property var l: backend.leds(art.side)
             readonly property bool flashing: ((art.playerLeds >> 4) >> index) & 1
-            readonly property bool on: art.live && (((art.playerLeds >> index) & 1) || flashing)
-            width: 4 * art.s; height: 6 * art.s; radius: art.s
+            visible: art.live && (((art.playerLeds >> index) & 1) || flashing)
+            width: 10 * art.s
+            height: width
+            radius: 3 * art.s
             x: l[0] * art.s - width / 2
             y: l[1][index] * art.s - height / 2
-            color: on ? "#7dffa0" : "transparent"
+            color: "#b4ff90"
+            border.color: "#5fe23a"
             SequentialAnimation on opacity {
                 running: led.flashing
                 loops: Animation.Infinite

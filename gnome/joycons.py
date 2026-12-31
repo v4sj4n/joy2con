@@ -27,6 +27,8 @@ _root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if os.path.isfile(os.path.join(_root, "joy2con", "battery.py")):
     sys.path.insert(0, _root)
 from joy2con.battery import battery_percent
+from joy2con import geometry
+from joy2con.geometry import JC_W, JC_H, CAP_HALF
 
 APP_ID = "local.joycons.App"
 SIDES = ("left", "right")
@@ -191,58 +193,6 @@ class Driver(GObject.Object):
 
 # ---------------------------------------------------------------- drawings
 
-# Native dimensions of gnome/assets/joycon-{left,right}.png
-JC_W, JC_H = 293.0, 776.0
-
-# Exact pixel-measured button cap coordinates (inset inside each dark slot) in 293 x 776 sprite space:
-# name -> (shape, cx, cy, w, h, r)
-_BUTTONS = {
-    "left": {
-        "MINUS": ("pill", 200.5, 98.0, 36.0, 9.6, 2.4),
-        "UP": ("circle", 131.2, 342.0, 51.0, 51.0, 25.5),
-        "DOWN": ("circle", 131.2, 449.0, 51.0, 51.0, 25.5),
-        "LEFT": ("circle", 75.2, 395.0, 51.0, 51.0, 25.5),
-        "RIGHT": ("circle", 188.0, 395.0, 51.0, 51.0, 25.5),
-        "CAPTURE": ("square", 180.8, 531.2, 36.5, 36.5, 5.0),
-        "SL_L": ("pill", 273.0, 198.0, 9.0, 118.0, 3.5),
-        "SR_L": ("pill", 273.0, 578.0, 9.0, 118.0, 3.5),
-    },
-    "right": {
-        "PLUS": ("plus", 90.5, 97.5, 35.5, 35.5, 1.8),
-        "X": ("circle", 160.0, 150.0, 51.0, 51.0, 25.5),
-        "A": ("circle", 216.0, 204.0, 51.0, 51.0, 25.5),
-        "B": ("circle", 160.0, 257.0, 51.0, 51.0, 25.5),
-        "Y": ("circle", 104.0, 204.0, 51.0, 51.0, 25.5),
-        "HOME": ("circle", 112.0, 530.0, 46.0, 46.0, 23.0),
-        "C": ("square", 112.8, 607.2, 36.5, 36.5, 5.0),
-        "SL_R": ("pill", 19.0, 198.0, 9.0, 118.0, 3.5),
-        "SR_R": ("pill", 19.0, 578.0, 9.0, 118.0, 3.5),
-    },
-}
-
-_STICKS = {
-    "left": (131.5, 203.0, 52.0, 60.5, 9.5),    # cx, cy, cap_r, collar_r, max_travel
-    "right": (160.5, 392.0, 52.0, 59.0, 9.5),
-}
-_CAP_HALF = 58.0  # half-width of cap-{left,right}.png (116 x 116)
-
-# Pixel-traced outer edge of the physical L bumper on joycon-left.png (mirrored for R)
-_BUMPER_OUTER_LEFT = (
-    (210, 8), (198, 9), (186, 10), (174, 11), (162, 12), (150, 14),
-    (138, 17), (126, 21), (114, 25), (102, 30), (90, 36), (78, 44),
-    (66, 54), (53, 66), (44, 78), (36, 90), (29, 102), (24, 114),
-    (20, 126), (16, 138), (13, 150), (11, 162), (9, 174),
-)
-_BUMPER_THICK = (
-    7.5, 8.0, 8.5, 8.5, 9.0, 9.0, 9.5, 9.5, 10.0, 10.5, 11.0, 11.5,
-    11.5, 11.0, 10.5, 10.0, 9.5, 9.0, 8.5, 8.5, 8.5, 8.0, 7.5,
-)
-
-_LEDS = {
-    "left": (262.0, (348.0, 374.5, 400.5, 427.5)),
-    "right": (30.1, (348.0, 374.5, 400.5, 427.5)),
-}
-
 _TEXTURES = {}
 
 
@@ -356,72 +306,13 @@ def _arc_segment(cx, cy, r, center_angle, half_span, steps=20):
     return b.to_path()
 
 
-def _bumper_normals(pts):
-    """Unit inward normals for _BUMPER_OUTER_LEFT (pointing down-right into shell)."""
-    out = []
-    n = len(pts)
-    for i in range(n):
-        p0 = pts[max(0, i - 1)]
-        p1 = pts[min(n - 1, i + 1)]
-        tx, ty = p1[0] - p0[0], p1[1] - p0[1]
-        ln = math.hypot(tx, ty) or 1.0
-        out.append((ty / ln, -tx / ln))
-    return out
-
-
-def bumper_path(side):
-    """Exact filled silhouette of the physical L/R (L1/R1) bumper lip."""
-    norms = _bumper_normals(_BUMPER_OUTER_LEFT)
-    outer, inner = [], []
-    for (x, y), (nx, ny), t in zip(_BUMPER_OUTER_LEFT, norms, _BUMPER_THICK):
-        ox, oy = x, y
-        ix, iy = x + nx * t, y + ny * t
-        if side == "right":
-            ox, ix = JC_W - ox, JC_W - ix
-        outer.append((ox, oy))
-        inner.append((ix, iy))
-    pts = outer + inner[::-1]
+def path_from_points(points, closed=True):
     b = Gsk.PathBuilder()
-    b.move_to(*pts[0])
-    for x, y in pts[1:]:
+    b.move_to(*points[0])
+    for x, y in points[1:]:
         b.line_to(x, y)
-    b.close()
-    return b.to_path()
-
-
-def bumper_edge_path(side):
-    """Outer lip stroke path of L/R (L1/R1) for soft edge highlight."""
-    pts = [(x, y) if side == "left" else (JC_W - x, y) for x, y in _BUMPER_OUTER_LEFT]
-    b = Gsk.PathBuilder()
-    b.move_to(*pts[0])
-    for x, y in pts[1:]:
-        b.line_to(x, y)
-    return b.to_path()
-
-
-def trigger_path(side):
-    """Distinct outer ZL/ZR (L2/R2) trigger silhouette peeking behind L/R."""
-    norms = _bumper_normals(_BUMPER_OUTER_LEFT)
-    outer, inner = [], []
-    start, end = 2, 16
-    span = end - start
-    for i in range(start, end + 1):
-        (x, y), (nx, ny) = _BUMPER_OUTER_LEFT[i], norms[i]
-        f = (i - start) / span
-        # Taper cleanly at both ends so it reads as the rear trigger emerging behind the bumper
-        w = 7.5 * math.sin(math.pi * f) ** 0.75
-        ox, oy = x - nx * (w + 1.5), y - ny * (w + 1.5)
-        ix, iy = x - nx * 0.5, y - ny * 0.5
-        if side == "right":
-            ox, ix = JC_W - ox, JC_W - ix
-        outer.append((ox, oy))
-        inner.append((ix, iy))
-    pts = outer + inner[::-1]
-    b = Gsk.PathBuilder()
-    b.move_to(*pts[0])
-    for x, y in pts[1:]:
-        b.line_to(x, y)
-    b.close()
+    if closed:
+        b.close()
     return b.to_path()
 
 
@@ -445,7 +336,7 @@ class JoyConArt(Gtk.Widget):
         self.texture = load_sprite(side, "joycon")
         self.cap_texture = load_sprite(side, "cap")
         self.buttons = {}
-        for name, (kind, cx, cy, w, h, r) in _BUTTONS[side].items():
+        for name, (kind, cx, cy, w, h, r) in geometry.BUTTONS[side].items():
             if kind == "circle":
                 path = circle(cx, cy, r)
             elif kind == "plus":
@@ -455,9 +346,9 @@ class JoyConArt(Gtk.Widget):
             self.buttons[name] = (kind, cx, cy, max(w, h) / 2.0, path)
         self.bumper_name = "L" if side == "left" else "R"
         self.trigger_name = "ZL" if side == "left" else "ZR"
-        self.bumper_poly = bumper_path(side)
-        self.bumper_edge = bumper_edge_path(side)
-        self.trigger_poly = trigger_path(side)
+        self.bumper_poly = path_from_points(geometry.bumper_points(side))
+        self.bumper_edge = path_from_points(geometry.bumper_edge_points(side), closed=False)
+        self.trigger_poly = path_from_points(geometry.trigger_points(side))
         self.connect("map", lambda *_: self.refresh())
 
     def refresh(self):
@@ -486,7 +377,7 @@ class JoyConArt(Gtk.Widget):
         snapshot.append_texture(self.texture, grect(0, 0, JC_W, JC_H))
 
         # 2. Smoothly feathered emerald-lime player LEDs right over the 4 rail windows
-        led_x, led_ys = _LEDS[self.side]
+        led_x, led_ys = geometry.LEDS[self.side]
         for i, led_y in enumerate(led_ys):
             if live and (leds >> i & 1):
                 snapshot.save()
@@ -578,7 +469,7 @@ class JoyConArt(Gtk.Widget):
                 snapshot.pop()
 
         # 5. Real darkened thumbstick cap physically gliding inside its colored collar well
-        cx, cy, cap_r, collar_r, travel = _STICKS[self.side]
+        cx, cy, cap_r, collar_r, travel = geometry.STICKS[self.side]
         clicked = ("LSTICK" if self.side == "left" else "RSTICK") in pressed
         mag = math.hypot(sx, sy)
         if mag > 1.0:
@@ -647,7 +538,7 @@ class JoyConArt(Gtk.Widget):
             snapshot.translate(pt(kx, ky))
             snapshot.scale(cap_scale, cap_scale)
             snapshot.append_texture(self.cap_texture,
-                                    grect(-_CAP_HALF, -_CAP_HALF, _CAP_HALF * 2, _CAP_HALF * 2))
+                                    grect(-CAP_HALF, -CAP_HALF, CAP_HALF * 2, CAP_HALF * 2))
             if mag > 0.04:
                 # Subtle colored rim reflection on the tilted rubber edge
                 cap_path = circle(0, 0, cap_r)
@@ -1244,6 +1135,10 @@ class App(Adw.Application):
         window.present()
 
 
-if __name__ == "__main__":
+def main(args):
     GLib.set_application_name("JoyCons2")
-    sys.exit(App().run(sys.argv))
+    return App().run([sys.argv[0], *args])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

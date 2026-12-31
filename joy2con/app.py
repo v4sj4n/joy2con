@@ -14,16 +14,15 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import (Property, Q_ARG, QMetaObject, QObject, QProcess, QSize, QTimer, QUrl, Qt, Signal, Slot)
-from PySide6.QtGui import QAction, QIcon, QImage, QPainter
+from PySide6.QtCore import (Property, Q_ARG, QMetaObject, QObject, QProcess, QPointF, QSize, QTimer, QUrl, Qt, Signal, Slot)
+from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPolygonF
 from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import art
+from . import geometry
 from .daemon import socket_path
 
 HERE = Path(__file__).parent
@@ -39,35 +38,27 @@ def _angles(q):
     return [about_x, about_y, about_z]
 
 
+ASSETS = (HERE if (HERE / "gnome").is_dir() else HERE.parent) / "gnome" / "assets"
+
+
 class JoyConImages(QQuickImageProvider):
-    """image://joycon/<side>/fill/<rrggbb>, image://joycon/<side>/lines/<line rrggbb>/<accent rrggbb>
-    image://joycon/<side>/shoulder/<name>/<rrggbb> and image://joycon/<side>/outline/<rrggbb>."""
+    """Serve the GTK and KDE artwork and the two shoulder highlights."""
 
     def __init__(self) -> None:
         super().__init__(QQuickImageProvider.ImageType.Image)
 
     def requestImage(self, ident: str, size: QSize, requested: QSize) -> QImage:
-        parts = ident.split("/")
-        side, layer = parts[0], parts[1] if len(parts) > 1 else "lines"
-        hexes = ["#" + v for v in parts[2:]]
-        if layer == "fill":
-            svg = art.fill_svg(side, hexes[0] if hexes else None)
-        elif layer == "outline":
-            svg = art.outline_svg(side, hexes[0] if hexes else None)
-        elif layer == "shoulder":
-            name = parts[2] if len(parts) > 2 else ""
-            svg = art.shoulder_svg(side, name, "#" + parts[3] if len(parts) > 3 else None)
-        else:
-            svg = art.lines_svg(side, hexes[0] if hexes else None, hexes[1] if len(hexes) > 1 else None)
-        if requested.width() > 0 and requested.height() > 0:
-            target = requested
-        else:
-            target = QSize(art.W * 2, art.H * 2)
-        img = QImage(target, QImage.Format.Format_ARGB32_Premultiplied)
+        side, layer, *colors = ident.split("/")
+        if layer in ("joycon", "cap"):
+            return QImage(str(ASSETS / f"{layer}-{side}.png"))
+        points = geometry.trigger_points(side) if layer.startswith("Z") else geometry.bumper_points(side)
+        img = QImage(int(geometry.JC_W), int(geometry.JC_H), QImage.Format.Format_ARGB32_Premultiplied)
         img.fill(Qt.GlobalColor.transparent)
         p = QPainter(img)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        QSvgRenderer(svg.encode()).render(p)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#" + colors[0]))
+        p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in points]))
         p.end()
         return img
 
@@ -144,16 +135,12 @@ class Backend(QObject):
 
     @Slot(str, result="QVariantList")
     def layout(self, side: str):
-        return [{"name": n, "shape": s, "cx": cx, "cy": cy, "a": a, "b": b}
-                for n, (s, cx, cy, a, b) in art.BUTTONS.get(side, {}).items()]
+        return [{"name": n, "shape": s, "cx": cx, "cy": cy, "w": a, "h": b, "radius": radius}
+                for n, (s, cx, cy, a, b, radius) in geometry.BUTTONS[side].items()]
 
     @Slot(str, result="QVariantList")
     def stick(self, side: str):
-        return list(art.STICK.get(side, (0, 0, 0, 0)))
-
-    @Slot(str, result="QVariantList")
-    def shoulders(self, side: str):
-        return list(art.SHOULDERS.get(side, ()))
+        return list(geometry.STICKS[side])
 
     @Slot()
     def startDriver(self) -> None:
@@ -164,8 +151,8 @@ class Backend(QObject):
 
     @Slot(str, result="QVariantList")
     def leds(self, side: str):
-        x, ys = art.LEDS.get(side, (0, []))
-        return [x, ys]
+        x, ys = geometry.LEDS[side]
+        return [x, list(ys)]
 
 
 class Tray(QSystemTrayIcon):
@@ -223,7 +210,8 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName("joy2con")
     app.setDesktopFileName("joy2con")
     app.setWindowIcon(QIcon(str(ICON)))
-    app.setQuitOnLastWindowClosed(False)
+    has_tray = QSystemTrayIcon.isSystemTrayAvailable()
+    app.setQuitOnLastWindowClosed(not has_tray)
     backend = Backend()
     engine = QQmlApplicationEngine()
     engine.addImageProvider("joycon", JoyConImages())
@@ -232,14 +220,15 @@ def main(argv: list[str] | None = None) -> int:
     if not engine.rootObjects():
         return 1
     window = engine.rootObjects()[0]
+    window.setProperty("hasTray", has_tray)
     tray = Tray(backend, lambda: window)
-    if QSystemTrayIcon.isSystemTrayAvailable():
+    if has_tray:
         tray.show()
     argv = list(argv or [])
     if "--size" in argv:   # WIDTHxHEIGHT in logical pixels, for screenshots
         w, h = (int(v) for v in argv[argv.index("--size") + 1].split("x"))
         window.resize(w, h)
-    if "--hidden" not in argv:
+    if "--hidden" not in argv or not has_tray:
         window.show()
     if "--screenshot" in argv:   # for checking the layout: save the window after it settles
         out = argv[argv.index("--screenshot") + 1]

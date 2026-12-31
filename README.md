@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.png">
-    <img alt="joy2con: Switch 2 Joy-Cons on Linux" src="docs/banner-light.png" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/joy2con-dark.png">
+    <img alt="joy2con — Switch 2 Joy-Cons on Linux with GNOME and KDE Plasma" src="docs/joy2con-light.png" width="100%">
   </picture>
 </p>
 
@@ -10,7 +10,7 @@
   <img alt="Status: beta" src="https://img.shields.io/badge/status-beta-9be1e6">
   <a href="https://github.com/v4sj4n/joy2con/actions/workflows/check.yml"><img alt="Checks" src="https://github.com/v4sj4n/joy2con/actions/workflows/check.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue"></a>
-  <img alt="Linux" src="https://img.shields.io/badge/platform-Linux-informational?logo=linux&logoColor=white">
+  <img alt="Linux x64 and ARM64" src="https://img.shields.io/badge/Linux-x64%20%7C%20ARM64-informational?logo=linux&logoColor=white">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white">
 </p>
 
@@ -18,7 +18,9 @@ joy2con is a Linux driver for the Nintendo Switch 2 Joy-Cons. It pairs with
 them over Bluetooth and presents them to the system as original Switch
 controllers, which the kernel, Steam, SDL games and Wine already understand.
 Use both Joy-Cons as a gamepad or place one on its rail to control the mouse.
-JoyCons2 for GNOME and the KDE app show button presses, motion and battery levels.
+Run `joy2con` to open JoyCons2 on GNOME or the Kirigami app on KDE Plasma.
+Both show live input, motion and battery levels. If the preferred interface
+is unavailable, the launcher tries the other one.
 
 > [!WARNING]
 > joy2con is in beta and has been tested on one PC so far (details under
@@ -45,21 +47,24 @@ change to use them.
 - Automatic mouse mode with adjustable pointer speed for a single Joy-Con
 - JoyCons2 for GNOME and a KDE app with a tray icon
 
-### JoyCons2 for GNOME
+### GNOME and KDE Plasma
+
+JoyCons2 on GNOME (left) and joy2con on KDE Plasma (right) share the same
+driver and mouse settings. The screenshots use simulated controller data.
 
 <p align="center">
-  <img alt="JoyCons2 showing both Joy-Cons, battery levels and pointer speed set to 50%" src="gnome/screenshot.png" width="48%">
+  <img alt="GNOME showing both Joy-Cons and pointer speed set to 50%" src="gnome/screenshot-home.png" width="48%">
   &nbsp;
-  <img alt="Right Joy-Con details showing battery voltage, input rate and five seconds of tilt, roll and turn" src="gnome/screenshot-joycon.png" width="48%">
+  <img alt="KDE showing both Joy-Cons and pointer speed set to 50%" src="docs/kde-home.png" width="48%">
 </p>
 
 <details>
-<summary>KDE screenshots</summary>
+<summary>Battery, input rate and motion graphs on both desktops</summary>
 
 <p align="center">
-  <img alt="KDE controller overview" src="docs/screenshot-main.png" width="48%">
+  <img alt="Right Joy-Con details in JoyCons2" src="gnome/screenshot-joycon.png" width="48%">
   &nbsp;
-  <img alt="KDE Joy-Con status and motion graph" src="docs/screenshot-joycon.png" width="48%">
+  <img alt="Right Joy-Con details in the KDE app" src="docs/kde-joycon.png" width="48%">
 </p>
 
 </details>
@@ -68,7 +73,7 @@ change to use them.
 
 Connect just one Joy-Con and place its rail on a desk. Moving it controls the
 desktop pointer. Lifting it or connecting the second Joy-Con restores normal
-gamepad controls. Mouse mode runs in the driver, even when JoyCons2 is closed.
+gamepad controls. Mouse mode runs in the driver, even with both apps closed.
 
 | Action | Left Joy-Con | Right Joy-Con |
 |---|---|---|
@@ -77,7 +82,7 @@ gamepad controls. Mouse mode runs in the driver, even when JoyCons2 is closed.
 | Middle-click | Press stick | Press stick |
 | Scroll | Move stick up or down | Move stick up or down |
 
-On the JoyCons2 home page, use **Automatic Mouse Mode** to turn this off or
+On either home page, use **Automatic Mouse Mode** to turn this off or
 **Pointer Speed** to adjust movement from 10% to 300%. The default is 50%.
 Changes apply immediately and persist across restarts.
 
@@ -135,7 +140,7 @@ and fill in the tables above.
 ## Linux releases
 
 Starting with v0.1.0b3, packages on [GitHub Releases](https://github.com/v4sj4n/joy2con/releases)
-include the driver, JoyCons2 GNOME app, user service, icon and device rule.
+include the driver, both desktop apps, a user service, an icon and a device rule.
 Run `uname -m` and pick the corresponding architecture.
 
 | Distribution | x64 (`x86_64`) | ARM64 (`aarch64`) |
@@ -147,6 +152,7 @@ Run `uname -m` and pick the corresponding architecture.
 Install the downloaded file with `sudo apt install ./<file>.deb`,
 `sudo dnf install ./<file>.rpm` or `sudo pacman -U ./<file>.pkg.tar.zst`.
 The packages require Python 3.11+, GTK 4.14+, libadwaita 1.5+ and BlueZ 5.66+.
+For the native Plasma interface, also install the [KDE dependencies](#install).
 Follow [Setup](#setup) after installing. The separate `.tar.gz` downloads
 contain the standalone driver and the GNOME installer.
 
@@ -159,22 +165,31 @@ upload workflow artifacts.
 
 ## Install
 
-### Arch Linux and derivatives
+The driver needs Python 3.11+ and BlueZ 5.66+. For a desktop interface,
+install the corresponding libraries from your distribution.
 
-An AUR package is on the way. Until then, build the same package from this
-repository:
+- **GNOME** uses PyGObject, GTK 4.14+ and libadwaita 1.5+.
+- **KDE Plasma** uses PySide6, Kirigami 6, Kirigami Addons and qqc2-desktop-style.
+
+<details>
+<summary>Install KDE dependencies</summary>
 
 ```sh
-git clone https://github.com/jacc/joy2con.git
-cd joy2con/packaging/arch
-makepkg -si
+# Arch Linux
+sudo pacman -S --needed pyside6 kirigami kirigami-addons qqc2-desktop-style
+
+# Fedora
+sudo dnf install python3-pyside6 kf6-kirigami kf6-kirigami-addons kf6-qqc2-desktop-style
+
+# Debian 13
+sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtnetwork python3-pyside6.qtqml \
+  python3-pyside6.qtquick python3-pyside6.qtquickcontrols2 qml6-module-org-kde-kirigami \
+  qml6-module-org-kde-kirigamiaddons-formcard qml6-module-org-kde-desktop
 ```
 
-### Other distributions
+</details>
 
-You need Python 3.11 or newer and BlueZ 5.66 or newer. For the app, also
-install your distribution's PySide6 (Qt 6), Kirigami, Kirigami Addons and
-qqc2-desktop-style packages; the driver runs without them.
+To install from source on either desktop, run
 
 ```sh
 git clone https://github.com/v4sj4n/joy2con.git
@@ -208,15 +223,17 @@ your other Bluetooth devices. It sets:
 - BlueZ's experimental features, which provide the low-power scan joy2con
   uses to notice a Joy-Con waking up.
 
-To keep the tray icon at login, copy `joy2con-tray.desktop` (in
-`/usr/share/joy2con/` for the Arch package, `data/` in the source) to
+To keep the KDE tray icon at login, copy `joy2con-tray.desktop` (in
+`/usr/share/joy2con/` for the Linux packages, `data/` in the source) to
 `~/.config/autostart/`.
 
 ## Usage
 
 | Command | What it does |
 |---|---|
-| `joy2con` | Opens the app. Closing the window leaves the driver running. |
+| `joy2con` | Opens the app for the current desktop. Closing the window leaves the driver running. |
+| `joy2con gnome` | Opens JoyCons2 using GTK and libadwaita. |
+| `joy2con kde` | Opens the Kirigami app with a tray icon where supported. |
 | `joy2con status` | Prints the connected Joy-Cons, their report rates and battery, and which programs use them. |
 | `joy2con daemon [-v]` | Runs the driver in the foreground, normally done by the systemd service. |
 | `joy2con setup` | Applies the Bluetooth settings above. |

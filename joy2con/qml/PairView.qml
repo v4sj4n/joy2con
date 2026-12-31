@@ -32,14 +32,13 @@ RowLayout {
             JoyConArt {
                 id: drawing
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 7.5
-                Layout.preferredHeight: Layout.preferredWidth * 440 / 160
+                Layout.preferredHeight: Layout.preferredWidth * 776 / 293
                 side: half.modelData
                 accent: half.colors.highlight || (half.modelData === "left" ? "#9be1e6" : "#ff8c5f")
                 buttonsDown: half.live ? half.jc.buttons : []
                 stick: half.live ? half.jc.stick : [0, 0]
                 playerLeds: pair.ledsFor(half.modelData)
                 live: half.live
-                highlighted: half.hot
                 opacity: half.live || half.hot ? 1 : 0.35
                 scale: half.hot ? 1.04 : 1
                 Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }

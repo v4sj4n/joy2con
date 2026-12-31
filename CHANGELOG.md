@@ -2,6 +2,7 @@
 
 ## 0.1.0b3
 
+- The launcher selects GNOME or KDE Plasma automatically. Both apps now show live controller artwork and pointer controls.
 - Added automatic desktop mouse mode for one Joy-Con with adjustable pointer speed.
 - Smoothed the JoyCons2 motion graph and kept rotations continuous across ±180°.
 - Updated the battery estimate using measured Joy-Con 2 discharge data.

@@ -31,7 +31,7 @@ FormCard.FormCardPage {
         Layout.alignment: Qt.AlignHCenter
         Layout.topMargin: Kirigami.Units.gridUnit
         Layout.preferredWidth: Kirigami.Units.gridUnit * 7
-        Layout.preferredHeight: Layout.preferredWidth * 440 / 160
+        Layout.preferredHeight: Layout.preferredWidth * 776 / 293
         side: page.side
         accent: page.colors.highlight || (page.side === "left" ? "#9be1e6" : "#ff8c5f")
         buttonsDown: page.live ? page.jc.buttons : []
@@ -50,6 +50,7 @@ FormCard.FormCardPage {
         FormCard.FormTextDelegate {
             text: "Connection"
             description: !page.live ? (page.known ? "Asleep. Press any button on it to reconnect." : "Not paired with this PC.")
+                         : page.st.mouse_side === page.side ? "Connected · Mouse mode"
                          : page.jc.ready ? "Connected and paired with this PC" : "Connecting"
         }
         FormCard.FormDelegateSeparator {}

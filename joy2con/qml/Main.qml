@@ -45,7 +45,13 @@ Kirigami.ApplicationWindow {
         return names;
     }
 
-    onClosing: (close) => { close.accepted = false; root.hide(); }
+    property bool hasTray: false
+    onClosing: (close) => {
+        if (hasTray) {
+            close.accepted = false;
+            root.hide();
+        }
+    }
 
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.ToolBar
     pageStack.globalToolBar.showNavigationButtons: Kirigami.ApplicationHeaderStyle.ShowBackButton
@@ -108,11 +114,64 @@ Kirigami.ApplicationWindow {
             Layout.alignment: Qt.AlignHCenter
             Layout.maximumWidth: Kirigami.Units.gridUnit * 20
             Layout.topMargin: Kirigami.Units.largeSpacing
-            visible: !(root.joycons.left && root.joycons.right)
+            visible: !root.st.mouse_side && !(root.joycons.left && root.joycons.right)
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
             color: Kirigami.Theme.disabledTextColor
             text: "Press any button on a Joy-Con to wake it. To pair a new one, press the sync button on its rail."
+        }
+
+        FormCard.FormHeader { title: "Mouse"; visible: mouseCard.visible }
+        FormCard.FormCard {
+            id: mouseCard
+            visible: backend.connected && root.st.auto_mouse !== undefined
+            FormCard.FormSwitchDelegate {
+                id: autoMouse
+                text: "Automatic mouse mode"
+                description: {
+                    if (root.st.mouse_side) {
+                        const left = root.st.mouse_side === "left";
+                        return root.sideName(root.st.mouse_side) + " active. " +
+                            (left ? "L clicks and ZL right-clicks." : "R clicks and ZR right-clicks.") +
+                            " Move the stick to scroll or press it to middle-click.";
+                    }
+                    return root.joycons.left && root.joycons.right
+                        ? "Connect just one Joy-Con to use it as a mouse."
+                        : "Place a single Joy-Con on its rail to use it as a mouse. Lift it to play.";
+                }
+                onToggled: backend.action("auto_mouse", { enabled: checked })
+                Binding { target: autoMouse; property: "checked"; value: !!root.st.auto_mouse }
+            }
+            FormCard.FormDelegateSeparator { visible: speedRow.visible }
+            FormCard.FormTextDelegate {
+                id: speedRow
+                text: "Pointer speed"
+                visible: root.st.mouse_speed !== undefined
+                enabled: autoMouse.checked
+                trailing: RowLayout {
+                    QQC2.Slider {
+                        id: speed
+                        Accessible.name: speedRow.text
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 8
+                        from: 10
+                        to: 300
+                        stepSize: 1
+                        onMoved: backend.action("mouse_speed", { percent: Math.round(value) })
+                        Binding {
+                            target: speed
+                            property: "value"
+                            value: root.st.mouse_speed ?? 50
+                            when: !speed.pressed
+                            restoreMode: Binding.RestoreNone
+                        }
+                    }
+                    QQC2.Label {
+                        Layout.minimumWidth: Kirigami.Units.gridUnit * 2.5
+                        horizontalAlignment: Text.AlignRight
+                        text: Math.round(speed.value) + "%"
+                    }
+                }
+            }
         }
 
         FormCard.FormHeader { title: "Controllers" }
@@ -122,7 +181,8 @@ Kirigami.ApplicationWindow {
                 readonly property var jc: root.joycons[side]
                 readonly property var known: root.knownBySide[side]
                 text: root.sideName(side)
-                description: jc ? (jc.ready ? "Connected" : "Connecting")
+                description: root.st.mouse_side === side ? "Connected · Mouse mode"
+                                : jc ? (jc.ready ? "Connected" : "Connecting")
                                 : known ? "Asleep" : "Not paired"
                 onClicked: root.openJoyCon(side)
             }

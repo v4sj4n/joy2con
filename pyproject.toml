@@ -32,7 +32,11 @@ Issues = "https://github.com/jacc/joy2con/issues"
 joy2con = "joy2con.__main__:main"
 
 [tool.setuptools]
-packages = ["joy2con"]
+packages = ["joy2con", "joy2con.gnome"]
+
+[tool.setuptools.package-dir]
+"joy2con.gnome" = "gnome"
 
 [tool.setuptools.package-data]
 joy2con = ["qml/*.qml", "data/*"]
+"joy2con.gnome" = ["assets/*.png"]

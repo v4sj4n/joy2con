@@ -21,7 +21,7 @@ import time
 def joycon(side, mac, serial, buttons, stick, accent, t):
     phase = 0 if side == "left" else 1.7
     gyro = [55 * math.sin(t * 2.1 + phase), 30 * math.sin(t * 1.3 + phase), 70 * math.sin(t * 0.9 + phase)]
-    half = math.radians(12 * math.sin(t * 0.5 + phase)) / 2
+    half = math.radians(32 * math.sin(t * 1.1 + phase)) / 2
     return {
         "mac": mac, "side": side, "ready": True, "buttons": buttons, "stick": stick,
         "info": {"colors": {"body": "#323232", "buttons": "#aaaaaa", "highlight": accent},
@@ -37,6 +37,7 @@ def state(t):
     right = joycon("right", "BC:89:A6:00:00:02", "HCW00000000002", ["A"], [0.0, 0.0], "#ff8c5f", t)
     return {
         "mode": "pro", "scanning": "off", "foreign_discovery": False, "gyro_autocal": True, "imu_source": "right",
+        "auto_mouse": True, "mouse_speed": 50, "mouse_side": None,
         "joycons": {"left": left, "right": right},
         "known": {left["mac"]: {"side": "left", "mac": left["mac"], "paired": True},
                   right["mac"]: {"side": "right", "mac": right["mac"], "paired": True}},

@@ -88,7 +88,7 @@ jobs:
           cp -a dist/joy2con "release/${PKG}/joy2con"
           cp -a data "release/${PKG}/data"
           cp -a gnome "release/${PKG}/gnome"
-          cp joy2con/battery.py "release/${PKG}/joy2con/"
+          cp joy2con/battery.py joy2con/geometry.py "release/${PKG}/joy2con/"
           cp joy2con/data/joy2con.svg "release/${PKG}/joy2con.svg"
           cp LICENSE "release/${PKG}/LICENSE"
           tar -C release -czf "dist/packages/${PKG}.tar.gz" "${PKG}"

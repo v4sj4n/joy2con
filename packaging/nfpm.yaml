@@ -7,7 +7,7 @@ release: 1
 maintainer: "JoyCons2 maintainers <v4sj4n@users.noreply.github.com>"
 homepage: https://github.com/v4sj4n/joy2con
 license: GPL-3.0-or-later
-description: Switch 2 Joy-Con Bluetooth driver and JoyCons2 GNOME app
+description: Switch 2 Joy-Con Bluetooth driver with GNOME and KDE Plasma apps
 contents:
   - src: ./usr
     dst: /usr
@@ -22,6 +22,15 @@ overrides:
       - bluez (>= 5.66)
       - systemd
       - pkexec
+    suggests:
+      - python3-pyside6.qtwidgets
+      - python3-pyside6.qtnetwork
+      - python3-pyside6.qtqml
+      - python3-pyside6.qtquick
+      - python3-pyside6.qtquickcontrols2
+      - qml6-module-org-kde-kirigami
+      - qml6-module-org-kde-kirigamiaddons-formcard
+      - qml6-module-org-kde-desktop
   rpm:
     depends:
       - python3 >= 3.11
@@ -31,6 +40,11 @@ overrides:
       - bluez >= 5.66
       - systemd
       - polkit
+    suggests:
+      - python3-pyside6
+      - kf6-kirigami
+      - kf6-kirigami-addons
+      - kf6-qqc2-desktop-style
   archlinux:
     depends:
       - python>=3.11
@@ -40,3 +54,8 @@ overrides:
       - bluez>=5.66
       - systemd
       - polkit
+    suggests:
+      - pyside6
+      - kirigami
+      - kirigami-addons
+      - qqc2-desktop-style
