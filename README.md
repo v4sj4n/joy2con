@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jacc/joy2con/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/jacc/joy2con?include_prereleases&label=release&color=ff8c5f"></a>
+  <a href="https://github.com/v4sj4n/joy2con/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/v4sj4n/joy2con?include_prereleases&label=release&color=ff8c5f"></a>
   <img alt="Status: beta" src="https://img.shields.io/badge/status-beta-9be1e6">
-  <a href="https://github.com/jacc/joy2con/actions/workflows/check.yml"><img alt="Checks" src="https://github.com/jacc/joy2con/actions/workflows/check.yml/badge.svg"></a>
+  <a href="https://github.com/v4sj4n/joy2con/actions/workflows/check.yml"><img alt="Checks" src="https://github.com/v4sj4n/joy2con/actions/workflows/check.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue"></a>
   <img alt="Linux" src="https://img.shields.io/badge/platform-Linux-informational?logo=linux&logoColor=white">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white">
@@ -17,8 +17,8 @@
 joy2con is a Linux driver for the Nintendo Switch 2 Joy-Cons. It pairs with
 them over Bluetooth and presents them to the system as original Switch
 controllers, which the kernel, Steam, SDL games and Wine already understand.
-Motion controls, rumble, player lights and battery all work, and a KDE app
-shows what each Joy-Con is doing.
+Use both Joy-Cons as a gamepad or place one on its rail to control the mouse.
+JoyCons2 for GNOME and the KDE app show button presses, motion and battery levels.
 
 > [!WARNING]
 > joy2con is in beta and has been tested on one PC so far (details under
@@ -42,28 +42,64 @@ change to use them.
 - Rumble from games, converted for the Joy-Con 2's motors
 - Player lights set by the game, and battery level reported to the system
 - Pairing from the PC, after which a button press wakes the Joy-Con and it reconnects
-- A KDE app and tray icon: live buttons, sticks and motion, battery, link
-  quality, and which programs are using the controller
+- Automatic mouse mode with adjustable pointer speed for a single Joy-Con
+- JoyCons2 for GNOME and a KDE app with a tray icon
+
+### JoyCons2 for GNOME
 
 <p align="center">
-  <img alt="The joy2con app showing both Joy-Cons" src="docs/screenshot-main.png" width="49%">
+  <img alt="JoyCons2 showing both Joy-Cons, battery levels and pointer speed set to 50%" src="gnome/screenshot.png" width="48%">
   &nbsp;
-  <img alt="The page for one Joy-Con, with its status and motion graph" src="docs/screenshot-joycon.png" width="49%">
+  <img alt="Right Joy-Con details showing battery voltage, input rate and five seconds of tilt, roll and turn" src="gnome/screenshot-joycon.png" width="48%">
 </p>
 
-## GNOME app: JoyCons2
-
-This fork adds JoyCons2, a GTK 4 and libadwaita app for the same driver. It
-lives in [`gnome/`](gnome); the driver itself is unchanged from
-[jacc/joy2con](https://github.com/jacc/joy2con).
+<details>
+<summary>KDE screenshots</summary>
 
 <p align="center">
-  <img alt="The JoyCons2 app showing both Joy-Cons, with sample data" src="gnome/screenshot.png" width="360">
+  <img alt="KDE controller overview" src="docs/screenshot-main.png" width="48%">
+  &nbsp;
+  <img alt="KDE Joy-Con status and motion graph" src="docs/screenshot-joycon.png" width="48%">
 </p>
 
-Install joy2con with the Arch package first (see [Install](#install)), since
-the app imports it from the system Python. You also need PyGObject, GTK 4 and
-libadwaita. Then:
+</details>
+
+## Automatic mouse mode
+
+Connect just one Joy-Con and place its rail on a desk. Moving it controls the
+desktop pointer. Lifting it or connecting the second Joy-Con restores normal
+gamepad controls. Mouse mode runs in the driver, even when JoyCons2 is closed.
+
+| Action | Left Joy-Con | Right Joy-Con |
+|---|---|---|
+| Click | L | R |
+| Right-click | ZL | ZR |
+| Middle-click | Press stick | Press stick |
+| Scroll | Move stick up or down | Move stick up or down |
+
+On the JoyCons2 home page, use **Automatic Mouse Mode** to turn this off or
+**Pointer Speed** to adjust movement from 10% to 300%. The default is 50%.
+Changes apply immediately and persist across restarts.
+
+<p align="center">
+  <img alt="Right Joy-Con active in mouse mode with the Pointer Speed slider at 50%" src="gnome/screenshot-mouse.png" width="480">
+</p>
+
+## Motion and battery in JoyCons2
+
+This fork adds [JoyCons2](gnome), a GTK 4 and libadwaita app for the
+[joy2con driver](https://github.com/jacc/joy2con). The motion graph follows
+rotations past ±180°. Re-center resets the graph and sets the current direction
+as straight ahead.
+
+Battery percentages estimate remaining play time using a
+[measured Joy-Con 2 discharge curve](https://github.com/JoeGeC/joycon2android/blob/main/docs/protocol.md#battery).
+JoyCons2 includes the same calculation as this fork's driver and smooths brief
+voltage dips. Older drivers may show different percentages outside JoyCons2.
+
+The [Linux packages](#linux-releases) include JoyCons2. To install just the
+GNOME app from source, first install the [driver](#install), PyGObject, GTK 4
+and libadwaita.
 
 ```sh
 git clone https://github.com/v4sj4n/joy2con.git
@@ -96,6 +132,31 @@ anything that didn't work. Reports are collected under the
 [compatibility label](https://github.com/jacc/joy2con/issues?q=label%3Acompatibility)
 and fill in the tables above.
 
+## Linux releases
+
+Starting with v0.1.0b3, packages on [GitHub Releases](https://github.com/v4sj4n/joy2con/releases)
+include the driver, JoyCons2 GNOME app, user service, icon and device rule.
+Run `uname -m` and pick the corresponding architecture.
+
+| Distribution | x64 (`x86_64`) | ARM64 (`aarch64`) |
+|---|---|---|
+| Debian / Ubuntu | `*_amd64.deb` | `*_arm64.deb` |
+| Fedora | `*.x86_64.rpm` | `*.aarch64.rpm` |
+| Arch Linux / Arch Linux ARM | `*-x86_64.pkg.tar.zst` | `*-aarch64.pkg.tar.zst` |
+
+Install the downloaded file with `sudo apt install ./<file>.deb`,
+`sudo dnf install ./<file>.rpm` or `sudo pacman -U ./<file>.pkg.tar.zst`.
+The packages require Python 3.11+, GTK 4.14+, libadwaita 1.5+ and BlueZ 5.66+.
+Follow [Setup](#setup) after installing. The separate `.tar.gz` downloads
+contain the standalone driver and the GNOME installer.
+
+To build packages locally with pip and nFPM 2.49.2 on Linux, run
+`./packaging/packages.sh x86_64` or `./packaging/packages.sh aarch64`.
+The files appear in `dist/packages/`. The Release workflow builds both
+architectures on native runners. A tag matching the project version, such
+as `v0.1.0b3`, publishes the packages and SHA256SUMS. Manual runs only
+upload workflow artifacts.
+
 ## Install
 
 ### Arch Linux and derivatives
@@ -116,7 +177,7 @@ install your distribution's PySide6 (Qt 6), Kirigami, Kirigami Addons and
 qqc2-desktop-style packages; the driver runs without them.
 
 ```sh
-git clone https://github.com/jacc/joy2con.git
+git clone https://github.com/v4sj4n/joy2con.git
 cd joy2con
 ./install.sh        # into your home folder, no root; ./install.sh --uninstall removes it
 ```
@@ -218,7 +279,6 @@ python3 tools/docs_images.py               # regenerate the images in docs/
 ## Not done yet
 
 - Switch 2 Pro Controller and GameCube controller support
-- Mouse mode using the Joy-Con 2's optical sensor
 - One Joy-Con per Bluetooth adapter, for full rate on adapters that share
 - A Flatpak, for Steam Deck and other systems with a read-only root
 
@@ -226,6 +286,8 @@ python3 tools/docs_images.py               # regenerate the images in docs/
 
 The Joy-Con 2 protocol comes from the community documentation in
 [ndeadly/switch2_controller_research](https://github.com/ndeadly/switch2_controller_research).
+The optical mouse uses [common-report measurements](https://github.com/JoeGeC/joycon2android/blob/main/docs/protocol.md)
+and [surface detection notes](https://github.com/novakpetya/linux-switch2/blob/main/PROTOCOL.md).
 SDL's HIDAPI drivers and the kernel's `hid-nintendo` driver were read to see
 how hosts drive the original Switch controllers. joy2con contains no code
 from these projects.
