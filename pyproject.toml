@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "joy2con"
-version = "0.1.0b2"
+version = "0.1.0b3"
 description = "Switch 2 Joy-Con driver for Linux: pairs them over Bluetooth LE and presents them to games as Switch controllers"
 readme = "README.md"
 license = "GPL-3.0-or-later"

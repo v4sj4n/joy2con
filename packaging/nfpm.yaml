@@ -1,0 +1,42 @@
+name: joy2con
+arch: "${PACKAGE_ARCH}"
+platform: linux
+version: "${VERSION}"
+version_schema: none
+release: 1
+maintainer: "JoyCons2 maintainers <v4sj4n@users.noreply.github.com>"
+homepage: https://github.com/v4sj4n/joy2con
+license: GPL-3.0-or-later
+description: Switch 2 Joy-Con Bluetooth driver and JoyCons2 GNOME app
+contents:
+  - src: ./usr
+    dst: /usr
+    type: tree
+overrides:
+  deb:
+    depends:
+      - python3 (>= 3.11)
+      - python3-gi
+      - gir1.2-gtk-4.0 (>= 4.14)
+      - gir1.2-adw-1 (>= 1.5)
+      - bluez (>= 5.66)
+      - systemd
+      - pkexec
+  rpm:
+    depends:
+      - python3 >= 3.11
+      - python3-gobject
+      - gtk4 >= 4.14
+      - libadwaita >= 1.5
+      - bluez >= 5.66
+      - systemd
+      - polkit
+  archlinux:
+    depends:
+      - python>=3.11
+      - python-gobject
+      - gtk4>=4.14
+      - libadwaita>=1.5
+      - bluez>=5.66
+      - systemd
+      - polkit

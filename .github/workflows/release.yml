@@ -17,8 +17,12 @@ jobs:
         include:
           - runner: ubuntu-latest
             arch: x86_64
+            nfpm_arch: x86_64
+            nfpm_sha256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
           - runner: ubuntu-24.04-arm
             arch: aarch64
+            nfpm_arch: arm64
+            nfpm_sha256: c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +33,26 @@ jobs:
 
       - name: Install build dependencies
         run: python -m pip install --upgrade pip pyinstaller .
+
+      - name: Build Debian, RPM and Arch packages
+        env:
+          NFPM_ARCH: ${{ matrix.nfpm_arch }}
+          NFPM_SHA256: ${{ matrix.nfpm_sha256 }}
+        run: |
+          curl -fsSL --retry 3 "https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_${NFPM_ARCH}.tar.gz" -o "$RUNNER_TEMP/nfpm.tar.gz"
+          echo "$NFPM_SHA256  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/nfpm.tar.gz" -C "$RUNNER_TEMP" nfpm
+          export PATH="$RUNNER_TEMP:$PATH"
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          python -m unittest discover -s tests
+          ./packaging/packages.sh "${{ matrix.arch }}" "$version"
+          test "$(dpkg-deb -f dist/packages/*.deb Architecture)" = "$(dpkg --print-architecture)"
+          dpkg-deb -x dist/packages/*.deb "$RUNNER_TEMP/installed"
+          python -BS "$RUNNER_TEMP/installed/usr/lib/joy2con/cli.py" daemon --help
 
       - name: Build binary bundle
         run: |
@@ -58,25 +82,24 @@ jobs:
       - name: Package release archive
         env:
           ARCH: ${{ matrix.arch }}
-          REF_NAME: ${{ github.ref_name }}
         run: |
-          VERSION="${REF_NAME#v}"
           PKG="joy2con-${VERSION}-linux-${ARCH}"
           mkdir -p "release/${PKG}"
           cp -a dist/joy2con "release/${PKG}/joy2con"
           cp -a data "release/${PKG}/data"
           cp -a gnome "release/${PKG}/gnome"
+          cp joy2con/battery.py "release/${PKG}/joy2con/"
           cp joy2con/data/joy2con.svg "release/${PKG}/joy2con.svg"
           cp LICENSE "release/${PKG}/LICENSE"
-          tar -C release -czf "${PKG}.tar.gz" "${PKG}"
-          sha256sum "${PKG}.tar.gz" > "${PKG}.tar.gz.sha256"
+          tar -C release -czf "dist/packages/${PKG}.tar.gz" "${PKG}"
+          cd dist/packages
+          sha256sum joy2con* > "SHA256SUMS-${ARCH}"
 
       - uses: actions/upload-artifact@v4
         with:
           name: joy2con-${{ matrix.arch }}
-          path: |
-            joy2con-*.tar.gz
-            joy2con-*.tar.gz.sha256
+          path: dist/packages/
+          if-no-files-found: error
 
   release:
     needs: build
@@ -91,12 +114,16 @@ jobs:
       - name: Generate combined SHA256SUMS
         run: |
           cd artifacts
-          sha256sum joy2con-*.tar.gz > SHA256SUMS
-          cat SHA256SUMS
+          cat SHA256SUMS-* > SHA256SUMS
+          sha256sum --check SHA256SUMS
 
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             artifacts/joy2con-*.tar.gz
+            artifacts/joy2con_*.deb
+            artifacts/joy2con-*.rpm
+            artifacts/joy2con-*.pkg.tar.zst
             artifacts/SHA256SUMS
+          fail_on_unmatched_files: true
           generate_release_notes: true

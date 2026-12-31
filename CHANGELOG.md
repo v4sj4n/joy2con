@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0b3
+
+- Added automatic desktop mouse mode for one Joy-Con with adjustable pointer speed.
+- Smoothed the JoyCons2 motion graph and kept rotations continuous across ±180°.
+- Updated the battery estimate using measured Joy-Con 2 discharge data.
+- Added Debian, RPM and Arch Linux packages for x64 and ARM64.
+
 ## 0.1.0b1 (first beta)
 
 - Pairs Switch 2 Joy-Cons (L and R) over Bluetooth LE and reconnects them on a button press
