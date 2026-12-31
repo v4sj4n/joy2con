@@ -106,6 +106,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -117,8 +118,32 @@ jobs:
           cat SHA256SUMS-* > SHA256SUMS
           sha256sum --check SHA256SUMS
 
+      - name: Prepare release notes
+        run: |
+          awk -v version="${GITHUB_REF_NAME#v}" '
+            /^## / { if (show) exit; show = ($2 == version); next }
+            show { print }
+          ' CHANGELOG.md > release-notes.md
+          cat >> release-notes.md <<'EOF'
+          ### Linux downloads
+
+          Run `uname -m` to identify your CPU. Choose the package for your distribution.
+
+          | Distribution | x64 | ARM64 |
+          | --- | --- | --- |
+          | Debian / Ubuntu | `_amd64.deb` | `_arm64.deb` |
+          | Fedora | `.x86_64.rpm` | `.aarch64.rpm` |
+          | Arch Linux / Arch Linux ARM | `-x86_64.pkg.tar.zst` | `-aarch64.pkg.tar.zst` |
+
+          The packages include the driver and both desktop apps. The `.tar.gz` archives contain the standalone driver and GNOME installer.
+
+          EOF
+          echo "[Installation and setup]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#linux-releases)" >> release-notes.md
+
       - uses: softprops/action-gh-release@v2
         with:
+          body_path: release-notes.md
+          make_latest: "true"
           files: |
             artifacts/joy2con-*.tar.gz
             artifacts/joy2con_*.deb
